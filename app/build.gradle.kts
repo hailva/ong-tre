@@ -1,11 +1,24 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
 }
 
 // Without the Firebase configuration the app can compile, but remains locked.
 if (file("google-services.json").isFile) apply(plugin = "com.google.gms.google-services")
-val metaId = providers.gradleProperty("ONGTRE_FACEBOOK_APP_ID").orNull.orEmpty()
-val metaClient = providers.gradleProperty("ONGTRE_FACEBOOK_CLIENT_TOKEN").orNull.orEmpty()
+// Keep local Android SDK settings separate from the Firebase provider's server-only App Secret.
+val metaSettings = Properties().apply {
+    providers.fileContents(rootProject.layout.projectDirectory.file("facebook.properties"))
+        .asText.orNull?.reader()?.use { load(it) }
+}
+fun metaSetting(name: String) = providers.gradleProperty(name).orNull?.takeIf { it.isNotBlank() }
+    ?.trim() ?: metaSettings.getProperty(name, "").trim()
+val metaId = metaSetting("ONGTRE_FACEBOOK_APP_ID")
+val metaClient = metaSetting("ONGTRE_FACEBOOK_CLIENT_TOKEN")
+val metaReady = metaId.matches(Regex("[0-9]+")) && metaClient.matches(Regex("[a-zA-Z0-9_-]+"))
+if (!metaReady && (metaId.isNotEmpty() || metaClient.isNotEmpty())) {
+    logger.warn("Facebook Login requires a numeric App ID and a Client Token. Check facebook.properties.")
+}
 
 android {
     namespace = "com.example.ongtre"
@@ -17,11 +30,11 @@ android {
         applicationId = "com.example.ongtre"
         minSdk = 24
         targetSdk = 37
-        versionCode = 4
-        versionName = "2.1.1"
-        resValue("string", "facebook_app_id", metaId)
-        resValue("string", "facebook_client_token", metaClient)
-        resValue("string", "fb_login_protocol_scheme", "fb" + metaId)
+        versionCode = 6
+        versionName = "2.3"
+        resValue("string", "facebook_app_id", if (metaReady) metaId else "")
+        resValue("string", "facebook_client_token", if (metaReady) metaClient else "")
+        resValue("string", "fb_login_protocol_scheme", if (metaReady) "fb$metaId" else "ongtre-facebook-disabled")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

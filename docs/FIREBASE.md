@@ -35,7 +35,8 @@ Nếu chưa cần Facebook, có thể chuyển thẳng tới bước 4. Xem hư�
 
 1. Trong [Meta for Developers](https://developers.facebook.com/apps/), tạo ứng dụng hỗ trợ Facebook Login. Thêm nền tảng Android. Nhập package `com.example.ongtre`, lớp khởi chạy `com.example.ongtre.MainActivity` và Key Hash ở bảng trên.
 2. Trong Firebase **Authentication → Sign-in method → Facebook**, bật Facebook, nhập **App ID** và **App Secret** lấy từ Meta. Chép chính xác OAuth redirect URI do Firebase hiển thị vào **Valid OAuth Redirect URIs** tại phần cấu hình Facebook Login của Meta. Lưu ở cả hai nơi.
-3. Trong Meta, tìm **Client Token** trong cài đặt nâng cao. Mở tệp `%USERPROFILE%\.gradle\gradle.properties` trên Windows, tạo nếu chưa có. Thêm hai dòng sau và thay nội dung bên phải bằng giá trị của nhóm.
+3. Trong cùng ứng dụng Meta, mở **App settings → Basic** để lấy **App ID**. Chuyển sang **App settings → Advanced → Security** (Cài đặt ứng dụng → Nâng cao → Bảo mật) để lấy **Client Token**. [Ví dụ chính thức của Meta](https://github.com/facebook/facebook-android-sdk/blob/main/samples/FBLoginSample/src/main/res/values/strings.xml) ghi rõ hai vị trí này.
+4. Mở `facebook.properties` cùng cấp với `settings.gradle.kts`. Nếu chưa có, sao chép [facebook.properties.example](../facebook.properties.example) thành `facebook.properties`. Thay phần bên phải của hai dòng sau. Không thêm dấu ngoặc kép. Nếu đã đặt hai thuộc tính trong `%USERPROFILE%\.gradle\gradle.properties`, Gradle ưu tiên các giá trị đó.
 
 ```properties
 ONGTRE_FACEBOOK_APP_ID=APP_ID_CUA_NHOM
@@ -43,6 +44,10 @@ ONGTRE_FACEBOOK_CLIENT_TOKEN=CLIENT_TOKEN_CUA_NHOM
 ```
 
 Chỉ đặt **Client Token** ở dòng thứ hai. **App Secret** chỉ nhập vào Firebase Console. Không đưa App Secret, khóa dịch vụ hay mật khẩu vào ứng dụng hoặc tệp nộp. Khi ứng dụng Meta còn ở chế độ phát triển, kiểm thử bằng tài khoản được cấp vai trò trong ứng dụng Meta. Tham khảo [Facebook Login với Firebase](https://firebase.google.com/docs/auth/android/facebook-login).
+
+5. Nếu App Secret từng xuất hiện trong ảnh hoặc bị chia sẻ, dùng **Đặt lại** ở mục Basic của Meta rồi cập nhật khóa mới trong nhà cung cấp Facebook của Firebase. Kiểm tra lại Client Token nếu Meta thay đổi nó. Với dự án `ongtre-890a8`, đối chiếu URI chuyển hướng trên Firebase với `https://ongtre-890a8.firebaseapp.com/__/auth/handler`.
+6. Lưu tệp và bấm **Run** trong Android Studio để cài bản mới. APK đã tạo trước khi điền hai dòng sẽ không tự nhận cấu hình mới. Thử **Tiếp tục với Facebook** từ màn hình đăng nhập hoặc đăng ký. Nếu hủy, ứng dụng phải quay lại biểu mẫu. Nếu đồng ý và Firebase xác thực thành công, ứng dụng mở sổ tương ứng. Xác nhận tài khoản có biểu tượng Facebook ở **Authentication → Users**.
+7. Nếu Meta báo chưa đủ điều kiện gửi xét duyệt, kiểm tra các mục còn thiếu trong phần gửi duyệt trước khi phát hành công khai. Để thử nội bộ, dùng tài khoản có [vai trò trong ứng dụng](https://developers.facebook.com/docs/apps/managing-development-cycle). Khi thử trên máy khác, thêm Key Hash của chứng chỉ ký trên máy đó.
 
 Nếu dùng máy khác, có thể lấy Facebook Key Hash của chứng chỉ debug bằng PowerShell 7 và JDK của Android Studio.
 

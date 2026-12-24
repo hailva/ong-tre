@@ -130,7 +130,7 @@ public class ChatActivity extends Screen {
             history.add(new Message(reply.message,false));
             for (Entry draft : reply.drafts) {
                 if (byVoice) draft.source="Giọng nói";
-                draft.category=db.resolve(draft.category.name());
+                draft.category=db.catalog().suggest(draft.category,draft.note);
                 String note = " " + Interpreter.normalize(draft.note) + " ";
                 for (Ledger.Wallet w : wallets) {
                     if (note.contains(" " + Interpreter.normalize(w.name) + " ")) draft.wallet = w.id;
@@ -215,7 +215,7 @@ public class ChatActivity extends Screen {
         add(top,categoryIcon(e.category),46,46);
         gap(top,12);
         LinearLayout body = expand(top,column());
-        label(body,(e.category.income() ? "Khoản thu" : "Khoản chi") + "  ·  " + e.category.title);
+        label(body,(e.category.income() ? "Khoản thu" : "Khoản chi") + "  ·  " + db.path(e.category));
         gap(body,4);
         add(body,fit(text(Money.format(e.amount),23,e.category.income() ? GREEN : RED,true),23),FILL,32);
         gap(card,12);
@@ -236,6 +236,13 @@ public class ChatActivity extends Screen {
             gap(buttons,8);
             expand(buttons,button("Lưu",GREEN,WHITE,()-> {
                 if (e.id != 0) return;
+                Category current = db.resolve(e.category.name());
+                if (current == null || current.archived) {
+                    toast("Hãy chọn lại hạng mục trước khi lưu");
+                    edit.run();
+                    return;
+                }
+                e.category = current;
                 db.save(e);
                 render();
                 toast("Đã lưu giao dịch");

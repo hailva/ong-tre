@@ -42,6 +42,8 @@ final class AuthProblem {
             case "ERROR_INVALID_LOGIN_CREDENTIALS":
             case "ERROR_WRONG_PASSWORD":
             case "ERROR_USER_NOT_FOUND":
+                if (action == Action.FACEBOOK)
+                    return "Firebase không chấp nhận phiên Facebook. Hãy đăng nhập lại. Nếu lỗi lặp lại, kiểm tra ứng dụng Meta đã liên kết với Firebase.";
                 if (action == Action.LOGIN)
                     return "Email hoặc mật khẩu chưa đúng. Thử lại hoặc chọn Quên mật khẩu.";
                 break;

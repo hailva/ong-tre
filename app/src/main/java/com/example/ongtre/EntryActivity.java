@@ -10,17 +10,25 @@ import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import androidx.appcompat.app.AlertDialog;
+import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.contract.ActivityResultContracts;
 
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.List;
-import java.util.ArrayList;
 
 public class EntryActivity extends Screen {
     private Entry entry;
     private EditText amount, note;
-    private TextView expenseTab, incomeTab, dateValue, walletValue, categoryValue;
-    private LinearLayout categoryRow;
+    private TextView expenseTab, incomeTab, debtTab, dateValue, walletValue;
+    private LinearLayout categoryPanel;
+    private boolean picked, collapsed;
+    private final ActivityResultLauncher<Intent> picker = registerForActivityResult(
+            new ActivityResultContracts.StartActivityForResult(),result->{
+                if (result.getResultCode() != RESULT_OK || result.getData() == null || isFinishing()) return;
+                Category c = db.resolve(result.getData().getStringExtra("category"));
+                if (c != null && !c.archived) selectCategory(c);
+            });
     private List<Ledger.Wallet> wallets;
     private String templateId;
     private EditText templateName;
@@ -28,6 +36,9 @@ public class EntryActivity extends Screen {
     @Override void onReady(Bundle state) {
         entry = (Entry) (state == null ? getIntent().getSerializableExtra("entry") : state.getSerializable("entry"));
         if (entry == null) entry = new Entry();
+        picked = state == null ? entry.id != 0 || entry.amount != 0 || !entry.category.equals(Category.FOOD)
+                : state.getBoolean("picked");
+        collapsed = state != null && state.getBoolean("collapsed");
         wallets = db.wallets();
         templateId=getIntent().getStringExtra("template");
         LinearLayout bar = bar(templateId!=null?"Ghi chép mẫu":entry.id == 0 ? "Thêm giao dịch" : "Sửa giao dịch");
@@ -42,8 +53,10 @@ public class EntryActivity extends Screen {
         LinearLayout tabs = add(content,row(),FILL,WRAP);
         tabs.setBackground(rounded(WHITE,17));
         pad(tabs,5,5);
-        expenseTab = expand(tabs,button("Khoản chi",WHITE,RED,()->changeType(false)));
-        incomeTab = expand(tabs,button("Khoản thu",WHITE,GREEN,()->changeType(true)));
+        expenseTab = expand(tabs,button("Chi tiền",WHITE,RED,()->changeType(false)));
+        incomeTab = expand(tabs,button("Thu tiền",WHITE,GREEN,()->changeType(true)));
+        debtTab = expand(tabs,button("Vay nợ",WHITE,BLUE,()->categories(Category.DEBT)));
+        for (TextView t : new TextView[]{expenseTab,incomeTab,debtTab}) pad(t,2,8);
         gap(content,14);
         LinearLayout money = card(content);
         label(money,"Số tiền");
@@ -57,11 +70,11 @@ public class EntryActivity extends Screen {
         amount.setText(state == null ? (entry.amount == 0 ? "" : String.valueOf(entry.amount)) : state.getString("amount"));
         add(value,text("VND",16,MUTED,true),WRAP,WRAP);
         gap(content,14);
+        categoryPanel = card(content);
+        pad(categoryPanel,10,6);
+        gap(content,14);
         LinearLayout form = card(content);
         pad(form,16,5);
-        categoryRow = add(form,row(),FILL,64);
-        categoryValue = fieldRow(categoryRow,"Hạng mục","dots",this::categories);
-        line(form);
         walletValue = fieldRow(add(form,row(),FILL,64),"Ví","wallet",this::selectWallet);
         line(form);
         if(templateId==null) {
@@ -88,7 +101,6 @@ public class EntryActivity extends Screen {
         LinearLayout footer = add(root,column(),FILL,WRAP);
         pad(footer,16,12);
         add(footer,button(templateId!=null?"Lưu mẫu":entry.id == 0 ? "Lưu giao dịch" : "Lưu thay đổi",GREEN,WHITE,this::save),FILL,54);
-        refresh();
     }
 
     private TextView fieldRow(LinearLayout row, String label, String icon, Runnable onClick) {
@@ -101,34 +113,84 @@ public class EntryActivity extends Screen {
         click(row,onClick);
         return value;
     }
-    private void changeType(boolean income) {
-        if (entry.category.income() != income) entry.category = db.resolve(income ? "SALARY" : "FOOD");
+    @Override protected void onResume() {
+        super.onResume();
+        if (isFinishing()) return;
+        Category current = db.resolve(entry.category.name());
+        if (current == null || (current.archived && entry.id == 0)) {
+            picked = false;
+            entry.category = db.resolve(entry.category.income() ? "SALARY" : "FOOD");
+        } else entry.category = current;
         refresh();
     }
+
+    private void changeType(boolean income) {
+        if (entry.category.income() != income || entry.category.tab() == Category.DEBT) {
+            entry.category = db.resolve(income ? "SALARY" : "FOOD");
+            picked = false;
+            refresh();
+        }
+    }
+
+    private void selectCategory(Category c) {
+        entry.category = c;
+        picked = true;
+        refresh();
+    }
+
     private void refresh() {
-        boolean income = entry.category.income();
-        amount.setTextColor(income ? GREEN : RED);
-        expenseTab.setBackground(rounded(income ? WHITE : PINK,13));
-        expenseTab.setTextColor(income ? MUTED : RED);
-        incomeTab.setBackground(rounded(income ? MINT : WHITE,13));
-        incomeTab.setTextColor(income ? GREEN : MUTED);
-        categoryValue.setText(entry.category.title);
-        categoryRow.removeViewAt(0);
-        categoryRow.addView(icon(entry.category.icon,entry.category.color,21),0,new LinearLayout.LayoutParams(dp(32),dp(38)));
+        int tab = entry.category.tab();
+        amount.setTextColor(entry.category.income() ? GREEN : RED);
+        expenseTab.setBackground(rounded(tab == Category.EXPENSE ? PINK : WHITE,13));
+        expenseTab.setTextColor(tab == Category.EXPENSE ? RED : MUTED);
+        incomeTab.setBackground(rounded(tab == Category.INCOME ? MINT : WHITE,13));
+        incomeTab.setTextColor(tab == Category.INCOME ? GREEN : MUTED);
+        debtTab.setBackground(rounded(tab == Category.DEBT ? BG : WHITE,13));
+        debtTab.setTextColor(tab == Category.DEBT ? BLUE : MUTED);
+        showCategories(tab);
         walletValue.setText(Ledger.name(wallets,entry.wallet));
         if(dateValue!=null) dateValue.setText(entry.date.format(FULL_DATE));
     }
-    private void categories() {
-        ArrayList<Category> choices = new ArrayList<>();
-        for (Category c : db.categories()) if (c.income() == entry.category.income()) choices.add(c);
-        String[] titles = new String[choices.size()];
-        for (int i=0; i<titles.length; i++) titles[i] = choices.get(i).title;
-        new AlertDialog.Builder(this).setTitle("Chọn hạng mục")
-                .setSingleChoiceItems(titles,choices.indexOf(entry.category),(dialog,i)->{
-                    entry.category = choices.get(i);
-                    dialog.dismiss();
-                    refresh();
-                }).show();
+
+    private void showCategories(int tab) {
+        categoryPanel.removeAllViews();
+        LinearLayout header = add(categoryPanel,row(),FILL,WRAP);
+        pad(header,4,9);
+        header.setMinimumHeight(dp(60));
+        if (picked) add(header,categoryIcon(entry.category),40,40);
+        else add(header,disk("plus",MUTED,BG,21),40,40);
+        gap(header,10);
+        LinearLayout chosen = expand(header,column());
+        if (picked && entry.category.child()) {
+            add(chosen,text(db.resolve(entry.category.parentId).title,12,MUTED,false),FILL,WRAP);
+            gap(chosen,2);
+        }
+        add(chosen,text(picked ? entry.category.title : "Chọn hạng mục",16,picked ? INK : MUTED,picked),FILL,WRAP);
+        if (picked && (tab == Category.DEBT || entry.category.archived)) {
+            String sign = entry.category.income() ? "Tiền vào" : "Tiền ra";
+            add(chosen,text(entry.category.archived ? "Đã xóa khỏi danh sách" : sign,12,MUTED,false),FILL,WRAP);
+        }
+        gap(header,6);
+        add(header,text("Tất cả",15,BLUE,true),WRAP,WRAP);
+        add(header,icon("next",BLUE,19),22,36);
+        click(header,()->categories(tab));
+        line(categoryPanel);
+        LinearLayout quick = add(categoryPanel,row(),FILL,44);
+        pad(quick,5,0);
+        add(quick,text("Hay dùng",14,MUTED,true),WRAP,WRAP);
+        add(quick,icon("down",MUTED,15),28,30).setRotation(collapsed ? 0 : 180);
+        click(quick,()->{ collapsed = !collapsed; showCategories(tab); });
+        if (collapsed) return;
+        LinearLayout edit = CategoryViews.extra(this,true,()->startActivity(CategoryActivity.favorites(this,tab)));
+        edit.setContentDescription("Sửa mục hay dùng");
+        CategoryViews.grid(this,categoryPanel,db.catalog().favorites(tab),
+                c->picked && entry.category.equals(c),false,this::selectCategory,edit);
+    }
+
+    private void categories(int tab) {
+        Intent intent = new Intent(this,CategoryActivity.class).putExtra("tab",tab);
+        if (picked) intent.putExtra("selected",entry.category.name());
+        picker.launch(intent);
     }
     private void selectWallet() {
         String[] titles = new String[wallets.size()];
@@ -162,6 +224,11 @@ public class EntryActivity extends Screen {
             amount.requestFocus();
             return;
         }
+        if (!picked) {
+            toast("Hãy chọn hạng mục trước khi lưu");
+            categories(entry.category.tab());
+            return;
+        }
         entry.note = note.getText().toString().trim();
         if(templateId!=null) {
             String name=templateName.getText().toString().trim();
@@ -193,6 +260,8 @@ public class EntryActivity extends Screen {
                 }).show();
     }
     @Override protected void onSaveInstanceState(Bundle out) {
+        out.putBoolean("picked",picked);
+        out.putBoolean("collapsed",collapsed);
         out.putSerializable("entry",entry);
         out.putString("amount",amount.getText().toString());
         out.putString("note",note.getText().toString());

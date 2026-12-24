@@ -161,6 +161,7 @@ public class ScanActivity extends Screen {
     private void review() {
         content.removeAllViews();
         Entry draft=Receipt.parse(result, LocalDate.now());
+        draft.category=db.catalog().suggest(draft.category,draft.note);
         LinearLayout box=card(content);
         heading(box,"Kiểm tra kết quả");
         gap(box,12);
@@ -168,7 +169,7 @@ public class ScanActivity extends Screen {
         else add(box,fit(text(Money.format(draft.amount),28,GREEN,true),28),FILL,42);
         gap(box,6);
         add(box,text(draft.note,16,INK,true),FILL,WRAP);
-        label(box,draft.category.title+"  ·  "+draft.date.format(FULL_DATE));
+        label(box,db.path(draft.category)+"  ·  "+draft.date.format(FULL_DATE));
         gap(box,16);
         add(box,button("Kiểm tra và sửa giao dịch",GREEN,WHITE,()->launchEditor(draft)),FILL,WRAP);
         gap(box,10);

@@ -10,7 +10,9 @@ import java.util.UUID;
 /** One independent savings account, goal, pooled fund or trip. Values are whole VND. */
 final class Book {
     static final String DEPOSIT="deposit", GOAL="goal", FUND="fund", TRIP="trip",
-            TEMPLATE="template", LIMIT="limit", CATEGORY="category";
+            TEMPLATE="template", LIMIT="limit", CATEGORY="category", FAVORITES="category_favorites";
+    // Only category records use these. Older records have neither field and remain top-level.
+    String parentId, symbol;
     String id = UUID.randomUUID().toString();
     String kind, name;
     String date = LocalDate.now().toString(), category = "", note = "";

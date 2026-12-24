@@ -24,25 +24,16 @@ import androidx.credentials.GetCredentialResponse;
 import androidx.credentials.exceptions.ClearCredentialException;
 import androidx.credentials.exceptions.GetCredentialException;
 
-import com.facebook.CallbackManager;
-import com.facebook.FacebookCallback;
-import com.facebook.FacebookException;
-import com.facebook.FacebookSdk;
-import com.facebook.login.LoginManager;
-import com.facebook.login.LoginResult;
 import com.google.android.gms.tasks.Task;
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption;
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential;
 import com.google.firebase.auth.AuthResult;
-import com.google.firebase.auth.FacebookAuthProvider;
 import com.google.firebase.auth.FirebaseAuth;
 import com.google.firebase.auth.FirebaseUser;
 import com.google.firebase.auth.GoogleAuthProvider;
 
-import java.util.Arrays;
-
 public class AccountActivity extends Screen {
-    private CallbackManager facebook;
+    private Runnable launchFacebook;
     private boolean register;
     private EditText email,password,repeat;
     private ScrollView authForm;
@@ -62,8 +53,7 @@ public class AccountActivity extends Screen {
             register=state.getBoolean("register");
             emailText=state.getString("email","");
         }
-        if(Cloud.configured() && !getString(R.string.facebook_app_id).isEmpty()
-                && !getString(R.string.facebook_client_token).isEmpty()) configureFacebook();
+        if(db==null && Cloud.configured() && FacebookSignIn.configured(this)) configureFacebook();
         render(state==null?"":state.getString("notice",""));
     }
 
@@ -169,35 +159,35 @@ public class AccountActivity extends Screen {
         }),FILL,WRAP);
         if(!register) add(box,button("Quên mật khẩu",WHITE,MUTED,this::reset),FILL,WRAP);
         gap(box,6); line(box); gap(box,14);
-        addGoogleButton(box);
-        if(facebook!=null) {
+        addProviderButton(box,false);
+        if(FacebookSignIn.configured(this) || (getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE)!=0) {
             gap(box,10);
-            add(box,button("Tiếp tục với Facebook",0xff2061cc,0xffffffff,this::facebook),FILL,WRAP);
+            addProviderButton(box,true);
         }
     }
 
-    private void addGoogleButton(LinearLayout box) {
+    private void addProviderButton(LinearLayout box,boolean facebook) {
         LinearLayout signIn=add(box,row(),FILL,WRAP);
         signIn.setGravity(Gravity.CENTER);
         signIn.setMinimumHeight(dp(48));
         pad(signIn,12,10);
-        GradientDrawable bg=rounded(0xffffffff,15);
-        bg.setStroke(dp(1),0xff747775);
+        GradientDrawable bg=rounded(facebook?0xff0866ff:0xffffffff,15);
+        if(!facebook) bg.setStroke(dp(1),0xff747775);
         signIn.setBackground(bg);
         // The official 40dp light tile contains a centered 20dp G. Show its
         // center at native density, with one outline around the entire button.
         ImageView icon=add(signIn,new ImageView(this),24,24);
-        icon.setScaleType(ImageView.ScaleType.CENTER);
-        icon.setImageResource(R.drawable.google_signin_light);
+        icon.setScaleType(facebook?ImageView.ScaleType.FIT_CENTER:ImageView.ScaleType.CENTER);
+        icon.setImageResource(facebook?R.drawable.facebook_signin_icon:R.drawable.google_signin_light);
         icon.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         gap(signIn,8);
-        String title="Tiếp tục với Google";
-        TextView caption=add(signIn,text(title,15,0xff1f1f1f,true),WRAP,WRAP);
+        String title=facebook?"Tiếp tục với Facebook":"Tiếp tục với Google";
+        TextView caption=add(signIn,text(title,15,facebook?0xffffffff:0xff1f1f1f,true),WRAP,WRAP);
         caption.setGravity(Gravity.CENTER);
         caption.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         signIn.setContentDescription(title);
         signIn.setFocusable(true);
-        click(signIn,this::google);
+        click(signIn,facebook?this::facebook:this::google);
     }
 
     private void showFailure(String message) {
@@ -207,7 +197,7 @@ public class AccountActivity extends Screen {
         root.removeAllViews();
         root.addView(authForm);
         notice.setText(message);
-        notice.setVisibility(View.VISIBLE);
+        notice.setVisibility(message.isEmpty()?View.GONE:View.VISIBLE);
         authForm.scrollTo(0,0);
     }
 
@@ -276,6 +266,7 @@ public class AccountActivity extends Screen {
             if(t.isSuccessful()) {
                 onSignedIn();
             } else {
+                if(action==AuthProblem.Action.FACEBOOK && db==null) FacebookSignIn.logOut(this);
                 showFailure(AuthProblem.message(t.getException(),action));
             }
         });
@@ -324,24 +315,38 @@ public class AccountActivity extends Screen {
         });
     }
 
-    @SuppressWarnings("deprecation")
     private void configureFacebook() {
-        if(!FacebookSdk.isInitialized()) FacebookSdk.sdkInitialize(getApplicationContext());
-        facebook=CallbackManager.Factory.create();
-        LoginManager.getInstance().registerCallback(facebook,new FacebookCallback<LoginResult>(){
-            @Override public void onSuccess(LoginResult result) {
-                pending("Đang đăng nhập Facebook…");
-                handle(FirebaseAuth.getInstance().signInWithCredential(
-                        FacebookAuthProvider.getCredential(result.getAccessToken().getToken())),AuthProblem.Action.FACEBOOK);
-            }
-            @Override public void onCancel() { toast("Đã hủy đăng nhập Facebook"); }
-            @Override public void onError(FacebookException e) { toast("Không đăng nhập được. Kiểm tra cấu hình Facebook."); }
-        });
+        try {
+            launchFacebook=FacebookSignIn.register(this,new FacebookSignIn.Listener() {
+                @Override public void success(String token) {
+                    if(isFinishing() || isDestroyed() || db!=null) return;
+                    pending("Đang xác thực với Firebase…");
+                    handle(Cloud.authenticateFacebook(token),AuthProblem.Action.FACEBOOK);
+                }
+                @Override public void cancelled() { showFailure(""); }
+                @Override public void failed() {
+                    showFailure("Facebook chưa xác nhận đăng nhập. Kiểm tra mạng, quyền truy cập ứng dụng Meta và Key Hash của bản cài.");
+                }
+            });
+        } catch(com.facebook.FacebookException | IllegalStateException e) {
+            launchFacebook=null;
+        }
     }
     private void facebook() {
-        if(!ready()) return;
-        if(facebook==null) {toast("Cần cấu hình Facebook App ID và Client Token. Xem docs/FIREBASE.md");return;}
-        LoginManager.getInstance().logIn(this,facebook,Arrays.asList("email","public_profile"));
+        if(!ready() || busy.isEnabled()) return;
+        if(!FacebookSignIn.configured(this)) {
+            showFailure("Thiếu cấu hình Facebook. Điền App ID và Client Token vào facebook.properties rồi chạy lại ứng dụng từ Android Studio.");
+            return;
+        }
+        if(launchFacebook==null) {
+            showFailure("Không thể khởi tạo Facebook. Kiểm tra App ID và Client Token của ứng dụng Meta.");
+            return;
+        }
+        pending("Đang kết nối Facebook…");
+        try { launchFacebook.run(); }
+        catch(com.facebook.FacebookException | IllegalStateException | android.content.ActivityNotFoundException e) {
+            showFailure("Không mở được Facebook. Hãy kiểm tra trình duyệt và thử lại.");
+        }
     }
     private void signOut() {
         confirm("Đăng xuất?",Snapshot.Version.read(db).edited()?
@@ -349,7 +354,7 @@ public class AccountActivity extends Screen {
                 "Bạn sẽ cần đăng nhập lại để mở sổ thu chi.","Đăng xuất",()->{
             FirebaseAuth.getInstance().signOut();
             showLogin();
-            if(FacebookSdk.isInitialized()) LoginManager.getInstance().logOut();
+            FacebookSignIn.logOut(this);
             CredentialManager.create(this).clearCredentialStateAsync(new ClearCredentialStateRequest(),null,
                     ContextCompat.getMainExecutor(this),new CredentialManagerCallback<Void, ClearCredentialException>() {
                 @Override public void onResult(Void ignored) {}

@@ -304,7 +304,7 @@ public class MainActivity extends Screen {
         title.setSingleLine();
         title.setEllipsize(android.text.TextUtils.TruncateAt.END);
         gap(body,4);
-        TextView detail = add(body,text((date?dateLabel(e.date):e.category.title) + " · " + Ledger.name(wallets,e.wallet),12,MUTED,false),FILL,WRAP);
+        TextView detail = add(body,text((date?dateLabel(e.date):db.path(e.category)) + " · " + Ledger.name(wallets,e.wallet),12,MUTED,false),FILL,WRAP);
         detail.setMaxLines(2);
         gap(row,6);
         boolean income = e.category.income();
@@ -333,7 +333,7 @@ public class MainActivity extends Screen {
         List<Entry> matches = new ArrayList<>();
         for (Entry e : entries) {
             if (filter != 0 && e.category.income() != (filter == 1)) continue;
-            String fields = e.note + " " + e.category.title + " " + Ledger.name(wallets,e.wallet) + " " + e.amount;
+            String fields = e.note + " " + db.path(e.category) + " " + Ledger.name(wallets,e.wallet) + " " + e.amount;
             if (Interpreter.normalize(fields).contains(Interpreter.normalize(search))) matches.add(e);
         }
         gap(content,16);
@@ -383,14 +383,16 @@ public class MainActivity extends Screen {
         for (Category cat : sorted) {
             if (cat.income() != reportIncome) continue;
             long amount = summary.totals.get(cat);
-            LinearLayout row = add(box,row(),FILL,60);
+            LinearLayout row = add(box,row(),FILL,WRAP);
+            row.setMinimumHeight(dp(60));
+            pad(row,0,6);
             add(row,categoryIcon(cat),40,40);
             gap(row,10);
             LinearLayout detail = expand(row,column());
-            add(detail,text(cat.title,15,INK,true),FILL,WRAP);
+            add(detail,text(db.path(cat),15,INK,true),FILL,WRAP);
             add(detail,text(String.format(VI,"%.1f%%",100.0*amount/total),13,MUTED,false),FILL,WRAP);
             add(row,text(Money.format(amount),15,INK,true),WRAP,WRAP);
-            click(row,()->{tab=1; limit=40; search=cat.title; filter=cat.income()?1:2; showPage(true);});
+            click(row,()->{tab=1; limit=40; search=db.path(cat); filter=cat.income()?1:2; showPage(true);});
         }
         gap(content,14);
         budget();

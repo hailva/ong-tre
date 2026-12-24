@@ -1,0 +1,4 @@
+# Copy to facebook.properties beside settings.gradle.kts. Do not commit the copy.
+# Both values are Android SDK settings. Never enter an App Secret or a user access token.
+ONGTRE_FACEBOOK_APP_ID=
+ONGTRE_FACEBOOK_CLIENT_TOKEN=

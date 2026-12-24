@@ -6,6 +6,7 @@ import com.google.android.gms.tasks.Task;
 import com.google.android.gms.tasks.Tasks;
 import com.google.firebase.FirebaseApp;
 import com.google.firebase.auth.AuthResult;
+import com.google.firebase.auth.FacebookAuthProvider;
 import com.google.firebase.auth.FirebaseAuth;
 import com.google.firebase.auth.FirebaseUser;
 import com.google.firebase.firestore.Blob;
@@ -49,6 +50,9 @@ final class Cloud {
         FirebaseAuth auth=FirebaseAuth.getInstance();
         return register ? auth.createUserWithEmailAndPassword(email,password)
                 : auth.signInWithEmailAndPassword(email,password);
+    }
+    static Task<AuthResult> authenticateFacebook(String accessToken) {
+        return FirebaseAuth.getInstance().signInWithCredential(FacebookAuthProvider.getCredential(accessToken));
     }
     enum Mode { BACKUP, SYNC, TAKE_SERVER }
     enum Result {

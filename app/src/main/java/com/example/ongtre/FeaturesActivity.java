@@ -36,6 +36,8 @@ public class FeaturesActivity extends Screen {
                     s.startActivity(new Intent(s,ChatActivity.class).putExtra("voice",this==VOICE)); return;
                 case SCAN: s.open(ScanActivity.class); return;
                 case ALL: s.open(FeaturesActivity.class); return;
+                case CATEGORY:
+                    s.startActivity(new Intent(s,CategoryActivity.class).putExtra("manage",true)); return;
                 case THEME:
                     String[] labels={"Sáng","Tối","Giáng sinh"};
                     new AlertDialog.Builder(s).setTitle("Giao diện")

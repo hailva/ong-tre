@@ -6,19 +6,19 @@ import android.database.Cursor;
 import android.database.sqlite.SQLiteDatabase;
 import android.database.sqlite.SQLiteOpenHelper;
 import com.google.gson.Gson;
-import java.util.LinkedHashMap;
-import java.util.Map;
 
 import java.time.LocalDate;
 import java.time.YearMonth;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.HashMap;
+import java.util.Map;
 
 final class Ledger extends SQLiteOpenHelper {
     private static Ledger instance;
     final String owner;
     private final Gson gson = new Gson();
-    private Map<String,Category> catalogue;
+    private CategoryCatalog catalogue;
     // No active Firebase account means no ledger, including after a sign-out.
     static synchronized Ledger current(Context context) {
         String uid = Cloud.uid();
@@ -95,24 +95,26 @@ final class Ledger extends SQLiteOpenHelper {
         changed();
     }
     void reload() { catalogue=null; }
-    List<Category> categories() {
-        if (catalogue==null) {
-            Map<String,Category> map=new LinkedHashMap<>();
-            for(Category c:Category.values()) map.put(c.name(),c);
-            for(Book b:books(Book.CATEGORY)) {
-                Category base=Category.builtin(b.id);
-                int[] palette={0xff4c80ed,0xffe87c42,0xffa755cc,0xff22a384,0xffd75577};
-                map.put(b.id,new Category(b.id,b.income,b.name,base==null ? (b.income?"in":"out") : base.icon,
-                        base==null ? palette[Math.floorMod(b.id.hashCode(),palette.length)] : base.color,""));
+    CategoryCatalog catalog() {
+        if (catalogue == null) catalogue = new CategoryCatalog(this);
+        return catalogue;
+    }
+    Category resolve(String key) { return catalog().byId(key); }
+    List<Category> categories() { return catalog().active(); }
+    String path(Category c) { return c.child() ? resolve(c.parentId).title+" › "+c.title : c.title; }
+    Map<String,Long> debtTotals() {
+        Map<String,Long> amounts = new HashMap<>();
+        try (Cursor rows = getReadableDatabase().rawQuery(
+                "SELECT category, SUM(amount) FROM entries GROUP BY category",null)) {
+            while (rows.moveToNext()) {
+                Category c = resolve(rows.getString(0));
+                if (c != null && c.child() && c.tab()==Category.DEBT)
+                    amounts.put(c.name(),Math.abs(rows.getLong(1)));
             }
-            catalogue=map;
         }
-        return new ArrayList<>(catalogue.values());
+        return amounts;
     }
-    Category resolve(String key) {
-        if (catalogue==null) categories();
-        return catalogue.get(key);
-    }
+
     boolean inUse(Category category) {
         try(Cursor c=getReadableDatabase().rawQuery("SELECT 1 FROM entries WHERE category=? LIMIT 1",new String[]{category.name()})) {
             if(c.moveToFirst()) return true;

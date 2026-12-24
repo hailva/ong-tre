@@ -33,7 +33,8 @@ import static org.junit.Assert.*;
 import static org.robolectric.Shadows.shadowOf;
 
 @RunWith(RobolectricTestRunner.class)
-@Config(sdk=34,qualifiers="vi-rVN",shadows={AndroidLocalTest.Session.class,AndroidLocalTest.Groups.class})
+@Config(sdk=34,qualifiers="vi-rVN",shadows={AndroidLocalTest.Session.class,AndroidLocalTest.Groups.class,
+        AndroidLocalTest.Facebook.class})
 public class AndroidLocalTest {
     // Only the Robolectric process can supply these identities. No live backend is used.
     @Implements(value=Cloud.class,isInAndroidSdk=false)
@@ -50,6 +51,13 @@ public class AndroidLocalTest {
             return ()->listener=null;
         }
         @Implementation protected static void schedule(Ledger ledger) {}
+        @Implementation protected static Task<AuthResult> authenticateFacebook(String token) {
+            assertEquals("simulated-login",token);
+            Facebook.exchanges++;
+            if(Facebook.failure!=null) return Tasks.forException(Facebook.failure);
+            id="facebook-test-uid";
+            return Tasks.forResult(null);
+        }
         @Implementation protected static Task<AuthResult> authenticateEmail(String email,String password,boolean register) {
             assertTrue(register);
             assertEquals("demo@example.invalid",email);
@@ -59,6 +67,21 @@ public class AndroidLocalTest {
         @Implementation protected static void sync(Ledger ledger, Cloud.Mode mode, Cloud.Callback callback) {
             callback.done(Cloud.Result.OK);
         }
+    }
+
+    @Implements(value=FacebookSignIn.class,isInAndroidSdk=false)
+    public static class Facebook {
+        static boolean ready;
+        static FacebookSignIn.Listener listener;
+        static int launches,exchanges,logouts;
+        static Exception failure;
+        @Implementation protected static boolean configured(Context context) { return ready; }
+        @Implementation protected static Runnable register(androidx.activity.ComponentActivity activity,
+                                                           FacebookSignIn.Listener callback) {
+            listener=callback;
+            return () -> launches++;
+        }
+        @Implementation protected static void logOut(Context context) { logouts++; }
     }
 
     @Implements(value=TeamStore.class,isInAndroidSdk=false)
@@ -72,6 +95,10 @@ public class AndroidLocalTest {
     }
 
     @org.junit.Before public void resetSession() {
+        Facebook.ready=true;
+        Facebook.listener=null;
+        Facebook.failure=null;
+        Facebook.launches=Facebook.exchanges=Facebook.logouts=0;
         Session.id="";
         Session.connected=true;
         Session.listener=null;
@@ -233,11 +260,81 @@ public class AndroidLocalTest {
         try(var controller=Robolectric.buildActivity(AccountActivity.class).setup()) {
             assertTrue(contains(controller.get().root,"Đăng nhập"));
             assertFalse(contains(controller.get().root,"khách"));
-            assertFalse(contains(controller.get().root,"Facebook"));
+            assertTrue(contains(controller.get().root,"Tiếp tục với Facebook"));
             assertTrue(contains(controller.get().root,"Đăng ký"));
             assertTrue(contains(controller.get().root,"Google"));
             assertNull(controller.get().db);
         }
+    }
+
+    private ViewGroup facebookButton(AccountActivity activity) {
+        TextView label=findLabel(activity.root,"Tiếp tục với Facebook");
+        assertNotNull(label);
+        ViewGroup button=(ViewGroup)label.getParent();
+        assertTrue(button.isClickable());
+        assertNotNull(((ImageView)button.getChildAt(0)).getDrawable());
+        return button;
+    }
+
+    @Test public void facebookLoginOnlyOpensLedgerAfterFirebaseAcceptsToken() {
+        try(var controller=Robolectric.buildActivity(AccountActivity.class).setup()) {
+            AccountActivity activity=controller.get();
+            facebookButton(activity).performClick();
+            assertEquals(1,Facebook.launches);
+            assertNull(activity.db);
+            assertEquals(0,Facebook.exchanges);
+            Facebook.listener.success("simulated-login");
+            shadowOf(Looper.getMainLooper()).idle();
+            assertEquals(1,Facebook.exchanges);
+            assertEquals("facebook-test-uid",activity.db.owner);
+            assertReplaced(activity,MainActivity.class);
+        }
+    }
+
+    @Test public void facebookCancelAndErrorsKeepTheUserOnTheirRegistrationForm() {
+        try(var controller=Robolectric.buildActivity(AccountActivity.class).setup()) {
+            AccountActivity activity=controller.get();
+            findLabel(activity.root,"Chưa có tài khoản? Đăng ký").performClick();
+            facebookButton(activity).performClick();
+            Facebook.listener.cancelled();
+            assertTrue(contains(activity.root,"Tạo tài khoản"));
+            facebookButton(activity).performClick();
+            Facebook.listener.failed();
+            assertTrue(contains(activity.root,"Facebook chưa xác nhận"));
+            assertEquals(0,Facebook.exchanges);
+            Facebook.failure=new FirebaseAuthException("ERROR_OPERATION_NOT_ALLOWED","private diagnostic");
+            facebookButton(activity).performClick();
+            Facebook.listener.success("simulated-login");
+            shadowOf(Looper.getMainLooper()).idle();
+            assertTrue(contains(activity.root,"Firebase chưa cho phép đăng nhập bằng Facebook"));
+            assertFalse(contains(activity.root,"private diagnostic"));
+            assertTrue(contains(activity.root,"Tiếp tục với Google"));
+            assertEquals(1,Facebook.logouts);
+            assertNull(activity.db);
+            assertNull(shadowOf(activity).getNextStartedActivity());
+        }
+    }
+
+    @Test public void missingMetaConfigurationNeverStartsFacebookOrOpensLedger() {
+        Facebook.ready=false;
+        android.content.pm.ApplicationInfo info=RuntimeEnvironment.getApplication().getApplicationInfo();
+        int flags=info.flags;
+        try {
+            info.flags|=android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE;
+            try(var controller=Robolectric.buildActivity(AccountActivity.class).setup()) {
+                AccountActivity activity=controller.get();
+                facebookButton(activity).performClick();
+                assertTrue(contains(activity.root,"facebook.properties"));
+                assertNull(activity.db);
+                assertNull(Facebook.listener);
+                assertEquals(0,Facebook.launches);
+            }
+            info.flags&=~android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE;
+            try(var controller=Robolectric.buildActivity(AccountActivity.class).setup()) {
+                assertFalse(contains(controller.get().root,"Tiếp tục với Facebook"));
+                assertTrue(contains(controller.get().root,"Tiếp tục với Google"));
+            }
+        } finally { info.flags=flags; }
     }
 
     @Test public void missingFirebaseConfigurationStaysLocked() {
@@ -261,7 +358,7 @@ public class AndroidLocalTest {
     @Test public void everyPrivateScreenRejectsUnauthenticatedLaunch() {
         assertNull(Ledger.current(RuntimeEnvironment.getApplication()));
         for(Class<? extends Screen> page:java.util.Arrays.asList(MainActivity.class,FeaturesActivity.class,
-                ChatActivity.class,EntryActivity.class,ScanActivity.class,BooksActivity.class,ToolsActivity.class)) {
+                ChatActivity.class,EntryActivity.class,ScanActivity.class,BooksActivity.class,ToolsActivity.class,CategoryActivity.class)) {
             try(var controller=Robolectric.buildActivity(page).create()) {
                 assertReplaced(controller.get(),AccountActivity.class);
                 assertNull(controller.get().db);
@@ -310,6 +407,200 @@ public class AndroidLocalTest {
         }
     }
 
+
+    @Test public void childCategoriesSurviveRenameRemovalAndSnapshot() throws Exception {
+        Context context=RuntimeEnvironment.getApplication();
+        try(Ledger db=new Ledger(context,"tree"); Ledger copy=new Ledger(context,"treeCopy")) {
+            Category child=db.catalog().save(null,Category.FOOD,0,"  Trà   sữa  ","🍵");
+            assertEquals("Ăn uống › Trà sữa",db.path(child));
+            assertEquals(child,db.catalog().suggest(Category.FOOD,"Mua trà sữa hôm qua"));
+            assertThrows(IllegalArgumentException.class,()->db.catalog().save(null,Category.FOOD,0,"TRA SUA","🎁"));
+            assertThrows(IllegalArgumentException.class,()->db.catalog().save(null,child,0,"Mục cháu","🍵"));
+            assertThrows(IllegalArgumentException.class,()->db.catalog().save(null,Category.FOOD,0,"  ","🎁"));
+            Category unrelated=db.catalog().save(null,Category.FUN,0,"Trà sữa","🍹");
+            assertNotEquals(child,unrelated);
+            Entry e=new Entry();
+            e.amount=32000; e.category=child; db.save(e);
+            Entry other=new Entry();
+            other.amount=12000; db.save(other);
+            Category renamed=db.catalog().save(child,Category.FOOD,0,"Trà đào","🍑");
+            assertEquals(child.name(),renamed.name());
+            assertEquals("Trà đào",db.find(e.id).category.title);
+            db.catalog().pin(0,new java.util.LinkedHashSet<>(java.util.Arrays.asList(renamed.name(),"FOOD_CAFE")));
+            db.catalog().archive(renamed,true);
+            db.catalog().archive(db.resolve("FOOD_SNACK"),true);
+            assertFalse(db.categories().contains(renamed));
+            assertEquals(1,db.catalog().favorites(0).size());
+            assertTrue(db.inUse(renamed));
+            assertNull(copy.resolve(renamed.name()));
+            assertFalse(copy.resolve("FOOD_SNACK").archived);
+            Snapshot snapshot=Snapshot.capture(db,Snapshot.Version.read(db));
+            Snapshot.unpack(snapshot.pack()).restore(copy,Snapshot.Version.read(copy),3);
+            assertTrue(copy.resolve("FOOD_SNACK").archived);
+            assertEquals(-44000,copy.wallets().get(0).balance);
+            assertEquals("Ăn uống › Trà đào",copy.path(copy.find(e.id).category));
+            Summary summary=new Summary(copy.month(java.time.YearMonth.now()));
+            assertEquals(44000,summary.usedBy(Category.FOOD));
+            assertEquals(32000,summary.usedBy(renamed));
+            assertEquals(44000,summary.spending);
+            copy.catalog().archive(copy.resolve(renamed.name()),false);
+            assertTrue(copy.categories().contains(renamed));
+            assertEquals(renamed,copy.catalog().favorites(0).get(0));
+            assertEquals("🍑",copy.resolve(renamed.name()).symbol);
+        }
+    }
+
+    @Test public void customParentsAndCashFlow() {
+        try(Ledger db=new Ledger(RuntimeEnvironment.getApplication(),"custom")) {
+            Category parent=db.catalog().save(null,null,1,"Làm thêm","📚");
+            Category tutor=db.catalog().save(null,parent,1,"Dạy kèm","✏️");
+            assertTrue(tutor.income());
+            assertThrows(IllegalArgumentException.class,()->db.catalog().archive(parent,true));
+            db.catalog().archive(tutor,true);
+            db.catalog().archive(parent,true);
+            assertThrows(IllegalArgumentException.class,()->db.catalog().archive(tutor,false));
+            db.catalog().archive(parent,false);
+            db.catalog().archive(tutor,false);
+            assertEquals("Làm thêm › Dạy kèm",db.path(tutor));
+            assertEquals(7,db.catalog().favorites(0).size());
+            for (Category action : new Category[]{Category.LEND,Category.BORROW,Category.COLLECT,Category.REPAY}) {
+                Category person=db.catalog().save(null,action,2,"Bạn An","👤");
+                assertEquals(Category.DEBT,person.tab());
+                Entry e=new Entry();
+                e.amount=50000; e.category=person; db.save(e);
+                assertEquals(action==Category.LEND || action==Category.REPAY ? -50000 : 50000,db.find(e.id).signed());
+            }
+            assertEquals(0,db.wallets().get(0).balance);
+            assertEquals(4,db.debtTotals().size());
+            assertTrue(db.debtTotals().values().stream().allMatch(total->total==50000L));
+        }
+    }
+
+    private View described(View view,String name) {
+        if(name.contentEquals(view.getContentDescription()==null?"":view.getContentDescription())) return view;
+        if(view instanceof ViewGroup) {
+            ViewGroup group=(ViewGroup)view;
+            for(int i=0;i<group.getChildCount();i++) {
+                View match=described(group.getChildAt(i),name);
+                if(match!=null) return match;
+            }
+        }
+        return null;
+    }
+
+    private EditText fieldWithHint(View view,String hint) {
+        if(view instanceof EditText && hint.contentEquals(((EditText)view).getHint())) return (EditText)view;
+        if(view instanceof ViewGroup) {
+            ViewGroup group=(ViewGroup)view;
+            for(int i=0;i<group.getChildCount();i++) {
+                EditText match=fieldWithHint(group.getChildAt(i),hint);
+                if(match!=null) return match;
+            }
+        }
+        return null;
+    }
+
+    @Test public void categoryPickerSearchTabsAndResult() {
+        Session.id="picker";
+        try(var controller=Robolectric.buildActivity(CategoryActivity.class).setup()) {
+            CategoryActivity screen=controller.get();
+            findLabel(screen.root,"Thu tiền").performClick();
+            assertTrue(contains(screen.root,"Trợ cấp từ ba mẹ"));
+            assertFalse(contains(screen.root,"Ăn vặt"));
+            findLabel(screen.root,"Vay nợ").performClick();
+            assertTrue(contains(screen.root,"Cho vay"));
+            assertTrue(contains(screen.root,"Trả nợ"));
+            findLabel(screen.root,"Chi tiền").performClick();
+            fieldWithHint(screen.root,"Tìm theo tên hạng mục").setText("ca phe");
+            assertTrue(contains(screen.root,"Ăn uống"));
+            assertFalse(contains(screen.root,"Điện thoại"));
+            described(screen.root,"Ăn uống › Cà phê").performClick();
+            assertEquals(-1,shadowOf(screen).getResultCode());
+            assertEquals("FOOD_CAFE",shadowOf(screen).getResultIntent().getStringExtra("category"));
+        }
+    }
+
+    @Test public void categoryEditorAddsAndRemovesItems() {
+        Session.id="editCategories";
+        Intent intent=new Intent().putExtra("manage",true);
+        try(var controller=Robolectric.buildActivity(CategoryActivity.class,intent).setup()) {
+            CategoryActivity screen=controller.get();
+            described(screen.root,"Thêm mục con vào Ăn uống").performClick();
+            androidx.appcompat.app.AlertDialog dialog=latestDialog();
+            fieldWithHint(dialog.getWindow().getDecorView(),"Tên hạng mục con").setText("Trà đào");
+            dialog.getButton(-1).performClick();
+            assertTrue(contains(screen.root,"Trà đào"));
+            described(screen.root,"Chỉnh sửa Ăn uống › Trà đào").performClick();
+            latestDialog().getButton(-3).performClick();
+            latestDialog().getButton(-1).performClick();
+            shadowOf(Looper.getMainLooper()).idle();
+            assertFalse(contains(screen.root,"Trà đào"));
+            assertTrue(contains(screen.root,"Đã xóa (1)"));
+            assertTrue(contains(screen.root,"Cà phê"));
+        }
+    }
+
+    private androidx.appcompat.app.AlertDialog latestDialog() {
+        return (androidx.appcompat.app.AlertDialog)org.robolectric.shadows.ShadowDialog.getLatestDialog();
+    }
+
+    @Test public void entryFavoritesSaveActualChildAndRestoreState() {
+        Session.id="quick";
+        try(var controller=Robolectric.buildActivity(EntryActivity.class).setup()) {
+            EntryActivity screen=controller.get();
+            assertTrue(contains(screen.root,"Chọn hạng mục"));
+            fieldWithHint(screen.root,"0").setText("45000");
+            described(screen.root,"Đi lại › Xăng xe").performClick();
+            controller.recreate();
+            screen=controller.get();
+            assertTrue(contains(screen.root,"Đi lại"));
+            findLabel(screen.root,"Lưu giao dịch").performClick();
+            Entry saved=screen.db.month(java.time.YearMonth.now()).get(0);
+            assertEquals("TRAVEL_FUEL",saved.category.name());
+            assertEquals(-45000,saved.signed());
+        }
+    }
+
+    @Test public void limitPickerOnlyOffersOutgoingGroups() {
+        Session.id="limitCategories";
+        Intent intent=new Intent().putExtra("expenseOnly",true);
+        try(var controller=Robolectric.buildActivity(CategoryActivity.class,intent).setup()) {
+            CategoryActivity screen=controller.get();
+            assertFalse(contains(screen.root,"Thu tiền"));
+            assertTrue(contains(screen.root,"Xăng xe"));
+            findLabel(screen.root,"Vay nợ").performClick();
+            assertFalse(contains(screen.root,"Đi vay"));
+            assertFalse(contains(screen.root,"Thu nợ"));
+            assertTrue(contains(screen.root,"Trả nợ"));
+        }
+    }
+
+    @Test public void manualPinsAndNewChildFromPicker() {
+        Session.id="newFromPicker";
+        Ledger db=Ledger.current(RuntimeEnvironment.getApplication());
+        try(var controller=Robolectric.buildActivity(CategoryActivity.class).setup()) {
+            CategoryActivity screen=controller.get();
+            described(screen.root,"Thêm mục con vào Ăn uống").performClick();
+            androidx.appcompat.app.AlertDialog dialog=latestDialog();
+            fieldWithHint(dialog.getWindow().getDecorView(),"Tên hạng mục con").setText("Cơm văn phòng");
+            dialog.getButton(-1).performClick();
+            String id=shadowOf(screen).getResultIntent().getStringExtra("category");
+            assertEquals("Ăn uống › Cơm văn phòng",db.path(db.resolve(id)));
+        }
+        Intent pins=new Intent().putExtra("favorites",true);
+        try(var controller=Robolectric.buildActivity(CategoryActivity.class,pins).setup()) {
+            CategoryActivity screen=controller.get();
+            described(screen.root,"Ăn uống › Ăn vặt").performClick();
+            described(screen.root,"Ăn uống › Cơm văn phòng").performClick();
+            findLabel(screen.root,"Lưu").performClick();
+            assertEquals(7,db.catalog().favorites(0).size());
+            assertTrue(db.catalog().favorites(0).stream().anyMatch(c->"Cơm văn phòng".equals(c.title)));
+            assertFalse(db.catalog().favorites(0).contains(db.resolve("FOOD_SNACK")));
+            db.catalog().automatic(0);
+            assertTrue(db.catalog().favorites(0).contains(db.resolve("FOOD_SNACK")));
+        }
+    }
+
     @Test public void signedInUtilities() {
         Session.id="utilities";
         for(String kind:new String[]{Book.DEPOSIT,Book.GOAL,Book.TRIP,Book.FUND}) {
@@ -318,7 +609,7 @@ public class AndroidLocalTest {
                 assertTrue(contains(controller.get().root,"Tạo"));
             }
         }
-        for(String kind:new String[]{Book.CATEGORY,Book.LIMIT,Book.TEMPLATE,"history"}) {
+        for(String kind:new String[]{Book.LIMIT,Book.TEMPLATE,"history"}) {
             Intent intent=new Intent().putExtra("kind",kind).putExtra("title",kind);
             try(var controller=Robolectric.buildActivity(ToolsActivity.class,intent).setup()) {
                 assertTrue(controller.get().root.getChildCount()>1);

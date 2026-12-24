@@ -264,7 +264,7 @@ abstract class Screen extends AppCompatActivity {
         g.setBackground(rounded(bg,50));
         return g;
     }
-    Glyph categoryIcon(Category c) { return disk(c.icon,c.color,(c.color & 0xffffff) | 0x1c000000,22); }
+    TextView categoryIcon(Category c) { return CategoryViews.symbol(this,c); }
 
     LinearLayout bar(String name) {
         LinearLayout l = add(root,row(),FILL,60);

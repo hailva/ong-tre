@@ -1,4 +1,4 @@
-# Ống Tre 2.1.1
+# Ống Tre 2.3
 
 Ứng dụng Android ghi thu chi bằng tiếng Việt. Mở thư mục dự án trong Android Studio, đồng bộ Gradle rồi chạy cấu hình **app** trên Android 7.0 (API 24) trở lên. Dự án dùng Java, Android Views, SQLite, ML Kit, Firebase Authentication và Cloud Firestore.
 
@@ -9,12 +9,22 @@
 ## Các chức năng mới
 
 - Mở **Khác** trên thanh điều hướng để tìm tính năng. Dùng **Chỉnh sửa** để chọn tối đa 7 lối tắt. Mục **Giao diện** cho phép chọn Sáng, Tối hoặc Giáng sinh.
-- **Tài khoản cá nhân** hỗ trợ đăng ký, đăng nhập bằng email và mật khẩu, đặt lại mật khẩu, Google và đăng xuất. Nút Facebook chỉ hiện khi nhóm cấu hình Meta. Mỗi tài khoản có sổ riêng và đồng bộ với Firestore.
+- **Tài khoản cá nhân** hỗ trợ đăng ký, đăng nhập bằng email và mật khẩu, đặt lại mật khẩu, Google, Facebook và đăng xuất. Mỗi tài khoản có sổ riêng và đồng bộ với Firestore.
+- Để đăng nhập bằng **Facebook**, sao chép `facebook.properties.example` thành `facebook.properties` nếu chưa có, điền App ID và Client Token theo [mục 3 của hướng dẫn](docs/FIREBASE.md#3-thêm-facebook) rồi biên dịch lại. Khi thiếu cấu hình, nút Facebook trong bản debug hiển thị hướng dẫn. Bản release sẽ ẩn nút này.
 - **Sổ tiết kiệm** quản lý tiền gốc, ngày gửi, kỳ hạn, lãi suất, lãi dự kiến và trạng thái tất toán. **Sổ tích lũy** quản lý mục tiêu, tiến độ, lịch sử nạp và rút. Đây là các sổ theo dõi độc lập với ví.
 - **Giọng nói** mở bộ nhận dạng tiếng Việt của Android rồi gửi kết quả sang thẻ xem trước. Tùy thiết bị, bộ nhận dạng có thể cần mạng và xử lý âm thanh qua dịch vụ của nhà cung cấp. App không tự lưu tệp ghi âm.
 - **Ghi chép mẫu** lưu khoản thường dùng để tạo bản nháp mới. **Lịch sử ghi chép** ghi nhận thêm, sửa và xóa giao dịch. Các giao dịch cũ từ phiên bản 1.0 chỉ có ngày ghi ban đầu.
-- **Hạng mục thu/chi** cho phép thêm, đổi tên và xóa hạng mục tự tạo chưa được sử dụng. **Hạn mức chi** so sánh chi tiêu thực tế với hạn mức chung và từng hạng mục theo tháng.
+- **Hạng mục thu/chi** chia thành nhóm và mục con. **Hạn mức chi** theo nhóm cộng cả khoản ghi trực tiếp vào nhóm và các mục con, kể cả mục đã xóa. Hạn mức cho một mục con chỉ tính khoản gắn với mục đó.
 - **Quỹ nhóm** theo dõi đóng góp và khoản chi chung. **Chia tiền du lịch** hỗ trợ từng người trả và tập con thành viên cùng chia, tính số tiền cần chuyển và chia sẻ bảng kê qua Android. Chủ nhóm mời tài khoản khác bằng mã thành viên.
+
+## Chọn và quản lý hạng mục
+
+- Nhấn **＋ → Tất cả**, chọn **Chi tiền**, **Thu tiền** hoặc **Vay nợ**. Chạm tiêu đề nhóm để ghi khoản chung, hoặc chạm ô bên dưới để ghi chi tiết. Có thể tìm không dấu, ví dụ gõ `ca phe`.
+- Nhấn **＋** cạnh **Ăn uống**, đặt tên **Trà sữa**, chọn biểu tượng rồi nhấn **Lưu**. Khi đang chọn hạng mục cho giao dịch, ứng dụng tự chọn mục vừa tạo. Mục con nhận chiều tiền của nhóm.
+- Chọn **Sửa** trong màn chọn hoặc mở **Hạng mục thu/chi** từ danh sách tính năng. Chạm một mục để đổi tên, đổi biểu tượng hoặc xóa. **Đã xóa** cho phép khôi phục. Ứng dụng giữ lại nhóm mặc định. Muốn xóa nhóm tự tạo, hãy xóa mục con trước.
+- Mục đã xóa biến mất khỏi danh sách chọn và Hay dùng. Các khoản cũ, mẫu và hạn mức giữ nguyên mã hạng mục. Khi tạo giao dịch mới từ mẫu có hạng mục đã xóa, cần chọn lại. Đổi tên mục sẽ cập nhật tên hiển thị của khoản cũ.
+- **Hay dùng** tự sắp xếp theo số lần ghi. Chọn **Sửa** bên dưới các ô để tự ghim tối đa bảy mục cho từng tab, hoặc **Tự động** để bỏ cách sắp xếp thủ công. Bộ hạng mục và mục ghim lưu riêng theo tài khoản trong sổ cá nhân và đi kèm bản đồng bộ.
+- **Cho vay** và **Trả nợ** ghi tiền ra. **Đi vay** và **Thu nợ** ghi tiền vào. Có thể đặt tên mục con theo người hoặc mục đích. Số tiền dưới từng mục con là tổng đã ghi trong nhóm tương ứng. Bốn nhóm này phản ánh dòng tiền trong ví và báo cáo thu chi. Ứng dụng chưa tự đối trừ dư nợ giữa các nhóm.
 
 ## Dùng thử trong 2 phút
 
@@ -45,7 +55,8 @@ Mã Java nằm tại `app/src/main/java/com/example/ongtre/`.
 | EntryActivity, Entry | Kiểm tra, lưu, sửa, xóa giao dịch |
 | Ledger, Summary | SQLite, số dư các ví và tổng hợp thu chi theo hạng mục |
 | AccountActivity, Cloud, Snapshot, Reconcile | Xác thực, đồng bộ theo phiên bản và phát hiện xung đột |
-| FeaturesActivity, ToolsActivity | Lối tắt, giao diện, mẫu, hạn mức, lịch sử và hạng mục |
+| FeaturesActivity, ToolsActivity | Lối tắt, giao diện, mẫu, hạn mức và lịch sử |
+| CategoryActivity, CategoryEditor, CategoryViews, CategoryCatalog | Chọn hạng mục, quản lý nhóm và mục con, tùy chỉnh Hay dùng |
 | BooksActivity, Book, TeamStore | Sổ tiết kiệm, tích lũy, quỹ chung, chuyến đi và chia sẻ quyền |
 
 ## Biên dịch và kiểm thử
