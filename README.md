@@ -1,4 +1,4 @@
-# Ống Tre 2.3
+# Ống Tre 2.4
 
 Ứng dụng Android ghi thu chi bằng tiếng Việt. Mở thư mục dự án trong Android Studio, đồng bộ Gradle rồi chạy cấu hình **app** trên Android 7.0 (API 24) trở lên. Dự án dùng Java, Android Views, SQLite, ML Kit, Firebase Authentication và Cloud Firestore.
 
@@ -6,7 +6,16 @@
 
 Để đăng ký bằng mật khẩu, bật **Email/Password** trong **Firebase Authentication → Sign-in method**. Nếu email đã có tài khoản, chuyển sang đăng nhập, dùng đúng phương thức đã chọn trước đó hoặc chọn **Quên mật khẩu**. Khi gặp lỗi, biểu mẫu cho phép sửa và thử lại. Mật khẩu không được ghi vào trạng thái lưu của màn hình.
 
-## Các chức năng mới
+## Kiểm tra nhanh phiên bản 2.4
+
+- **Tổng quan → Sổ giao dịch** hoặc **Giao dịch gần đây → Xem tất cả** mở sổ mặc định ở **Tất cả thời gian**. Cuộn xuống để xem những năm trước. Các khoản được sắp theo ngày rồi đến thứ tự ghi, mới nhất trước. Có thể chạm vào ngày trên thanh tiêu đề để lọc tháng rồi chọn lại **Tất cả thời gian**. Kính lúp tìm trong phạm vi đang xem. **Khác → Lịch sử ghi chép** giữ nhật ký thêm, sửa, xóa riêng.
+- **Ví tiền → Chuyển giữa các ví** ghi một giao dịch cho cả hai ví. Chạm giao dịch trong sổ để sửa hoặc xóa. Ví nguồn giảm, ví đích tăng cùng số tiền. Ứng dụng sẽ hỏi lại nếu ví nguồn bị âm.
+- **Báo cáo → Vay nợ trong tháng** hiển thị riêng gốc vay và trả. Khoản lãi trả cho bên cho vay ghi ở **Chi khác → Lãi vay**. Ví dụ lương 5 triệu, vay 2 triệu, trả gốc 500 nghìn và chi sinh hoạt 300 nghìn thì số dư tăng 6,2 triệu, thu nhập là 5 triệu, chi tiêu là 300 nghìn. Ngân sách 1 triệu còn 700 nghìn.
+- Trong **Nhắn tin**, thử `Hôm qua cà phê 40k; đổ xăng 70k` và lưu từng thẻ. Hỏi `Hôm qua chi cà phê bao nhiêu?`, `Tuần này chi ăn uống bao nhiêu?` hoặc `Tháng 2/2022 chi xăng xe bằng tiền mặt bao nhiêu?`. Chọn **Xem giao dịch** để mở danh sách tương ứng. Việc nhận dạng dựa trên từ khóa tiếng Việt và tên hạng mục.
+- Khi **Quét hóa đơn**, ứng dụng đối chiếu cửa hàng, ngày và số tiền. Nếu không nhận được tên cửa hàng, ứng dụng vẫn cảnh báo các hóa đơn cùng ngày và số tiền. Kiểm tra lại trước khi chọn **Vẫn lưu**. Hai lần mua hợp lệ vẫn có thể giống nhau.
+- SQLite tự nâng cấp từ bản 2.3, giữ nguyên giao dịch cũ. Các thiết bị dùng chung một sổ nên cùng cập nhật lên 2.4 để đọc bản sao có thêm ví nhận hoặc tên cửa hàng. Dữ liệu bổ sung nằm trong phần nội dung bản sao hiện có, không cần thay đổi Firestore Rules.
+
+## Các chức năng khác
 
 - Mở **Khác** trên thanh điều hướng để tìm tính năng. Dùng **Chỉnh sửa** để chọn tối đa 7 lối tắt. Mục **Giao diện** cho phép chọn Sáng, Tối hoặc Giáng sinh.
 - **Tài khoản cá nhân** hỗ trợ đăng ký, đăng nhập bằng email và mật khẩu, đặt lại mật khẩu, Google, Facebook và đăng xuất. Mỗi tài khoản có sổ riêng và đồng bộ với Firestore.
@@ -24,7 +33,7 @@
 - Chọn **Sửa** trong màn chọn hoặc mở **Hạng mục thu/chi** từ danh sách tính năng. Chạm một mục để đổi tên, đổi biểu tượng hoặc xóa. **Đã xóa** cho phép khôi phục. Ứng dụng giữ lại nhóm mặc định. Muốn xóa nhóm tự tạo, hãy xóa mục con trước.
 - Mục đã xóa biến mất khỏi danh sách chọn và Hay dùng. Các khoản cũ, mẫu và hạn mức giữ nguyên mã hạng mục. Khi tạo giao dịch mới từ mẫu có hạng mục đã xóa, cần chọn lại. Đổi tên mục sẽ cập nhật tên hiển thị của khoản cũ.
 - **Hay dùng** tự sắp xếp theo số lần ghi. Chọn **Sửa** bên dưới các ô để tự ghim tối đa bảy mục cho từng tab, hoặc **Tự động** để bỏ cách sắp xếp thủ công. Bộ hạng mục và mục ghim lưu riêng theo tài khoản trong sổ cá nhân và đi kèm bản đồng bộ.
-- **Cho vay** và **Trả nợ** ghi tiền ra. **Đi vay** và **Thu nợ** ghi tiền vào. Có thể đặt tên mục con theo người hoặc mục đích. Số tiền dưới từng mục con là tổng đã ghi trong nhóm tương ứng. Bốn nhóm này phản ánh dòng tiền trong ví và báo cáo thu chi. Ứng dụng chưa tự đối trừ dư nợ giữa các nhóm.
+- **Cho vay** và **Trả nợ** ghi tiền ra. **Đi vay** và **Thu nợ** ghi tiền vào. Có thể đặt tên mục con theo người hoặc mục đích. Số tiền dưới từng mục con là tổng đã ghi trong nhóm tương ứng. Dư nợ lũy kế được tính cho toàn sổ từ các khoản gốc đã ghi đến hết tháng đang xem. Số này phụ thuộc vào lịch sử đầy đủ và chưa đối trừ riêng theo từng người.
 
 ## Dùng thử trong 2 phút
 
@@ -53,7 +62,10 @@ Mã Java nằm tại `app/src/main/java/com/example/ongtre/`.
 | ChatActivity, Interpreter, Money, Category | Hội thoại, phân tích câu tiếng Việt, chuẩn hóa số tiền và phân loại |
 | ScanActivity, Receipt | Chụp hoặc chọn ảnh, gọi ML Kit, ghép dòng và lấy dữ liệu hóa đơn |
 | EntryActivity, Entry | Kiểm tra, lưu, sửa, xóa giao dịch |
-| Ledger, Summary | SQLite, số dư các ví và tổng hợp thu chi theo hạng mục |
+| Ledger, Summary | SQLite, số dư ví, tổng hợp thu chi và các khoản gốc vay |
+| EntryTimeline, TransactionFilter | Sổ cuộn liên tục, lọc ngày, nhóm, hạng mục và ví |
+| TransferActivity | Chuyển tiền giữa các ví |
+| ChatStats, FinanceTerms | Nhận diện từ đồng nghĩa và trả lời câu hỏi theo sổ |
 | AccountActivity, Cloud, Snapshot, Reconcile | Xác thực, đồng bộ theo phiên bản và phát hiện xung đột |
 | FeaturesActivity, ToolsActivity | Lối tắt, giao diện, mẫu, hạn mức và lịch sử |
 | CategoryActivity, CategoryEditor, CategoryViews, CategoryCatalog | Chọn hạng mục, quản lý nhóm và mục con, tùy chỉnh Hay dùng |
@@ -80,6 +92,7 @@ Lệnh cuối cần một máy ảo hoặc thiết bị kiểm thử kết nối
 Các kiểm thử Robolectric dùng phiên đăng nhập mô phỏng để kiểm tra chặn truy cập, khôi phục màn hình và đổi tài khoản. Cần kiểm tra đăng nhập Firebase thật, đồng bộ giữa điện thoại và nhận dạng giọng nói trên thiết bị của nhóm.
 
 - `FeatureTest` kiểm tra số tiền đọc bằng chữ, lãi suất, ngày đáo hạn, chia tiền lẻ và xử lý phiên bản.
+- `TransactionFlowsTest` kiểm tra lịch sử qua nhiều năm, báo cáo vay nợ, chuyển ví, khôi phục dữ liệu, nhận diện hạng mục, hỏi đáp và cảnh báo trùng hóa đơn.
 - `AndroidLocalTest` dùng Robolectric cho kiểm thử SQLite, khôi phục sổ và mở các màn hình. Lần đầu cần Internet để tải thư viện kiểm thử.
 - `firebase-tests/rules.test.mjs` dùng tài khoản mô phỏng trên Firestore Emulator. Tại thư mục gốc chạy `pnpm --dir firebase-tests install --frozen-lockfile --ignore-scripts`, sau đó chạy `firebase emulators:exec --only firestore --project demo-ongtre "node --test firebase-tests/rules.test.mjs"`. Kiểm thử này chỉ kết nối máy cục bộ. Để kiểm thử tài khoản thật, làm theo mục 5 của hướng dẫn Firebase.
 

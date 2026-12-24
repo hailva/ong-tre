@@ -171,6 +171,12 @@ public class ScanActivity extends Screen {
         add(box,text(draft.note,16,INK,true),FILL,WRAP);
         label(box,db.path(draft.category)+"  ·  "+draft.date.format(FULL_DATE));
         gap(box,16);
+        if (draft.amount>0 && db.duplicateReceipt(draft)!=null) {
+            TextView warning=add(box,text("Có thể trùng hóa đơn đã lưu. Kiểm tra lại ngày, cửa hàng và số tiền.",14,RED,true),FILL,WRAP);
+            warning.setBackground(rounded(PINK,12));
+            pad(warning,12,10);
+            gap(box,12);
+        }
         add(box,button("Kiểm tra và sửa giao dịch",GREEN,WHITE,()->launchEditor(draft)),FILL,WRAP);
         gap(box,10);
         add(box,button("Quét lại",MINT,GREEN,()->start(null)),FILL,WRAP);

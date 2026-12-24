@@ -5,7 +5,9 @@ import java.time.LocalDate;
 
 final class Entry implements Serializable {
     long id, amount;
-    long wallet = 1;
+    long wallet = 1, destination;
+    String merchant = "";
+    boolean transfer() { return destination != 0; }
     Category category = Category.FOOD;
     LocalDate date = LocalDate.now();
     String note = "";

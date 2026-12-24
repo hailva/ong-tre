@@ -71,7 +71,7 @@ public class FeaturesActivity extends Screen {
     }
     static void home(Screen s,LinearLayout content) {
         List<Tool> shortcuts=favorites(s);
-        shortcuts.add(Tool.ALL);
+        shortcuts.add(shortcuts.contains(Tool.LEDGER)?Tool.ALL:Tool.LEDGER);
         LinearLayout panel=s.card(content);
         s.pad(panel,5,5);
         grid(s,panel,shortcuts);

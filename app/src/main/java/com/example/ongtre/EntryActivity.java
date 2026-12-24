@@ -244,6 +244,21 @@ public class EntryActivity extends Screen {
             finish();
             return;
         }
+        Entry duplicate=db.duplicateReceipt(entry);
+        if (duplicate != null) {
+            String shop=duplicate.merchant.isEmpty() ? duplicate.title() : duplicate.merchant;
+            new AlertDialog.Builder(this).setTitle("Hóa đơn có thể bị trùng")
+                    .setMessage("Đã có giao dịch ngày "+duplicate.date.format(FULL_DATE)+" với số tiền "+
+                            Money.format(duplicate.amount)+" trong ví "+Ledger.name(wallets,duplicate.wallet)+
+                            ".\n\n"+shop+"\n\nBạn muốn lưu thêm một giao dịch riêng?")
+                    .setNegativeButton("Quay lại",null).setPositiveButton("Vẫn lưu",(d,i)->commitEntry()).show();
+            return;
+        }
+        commitEntry();
+    }
+
+    private void commitEntry() {
+        if (isFinishing()) return;
         db.save(entry);
         setResult(RESULT_OK,new Intent().putExtra("id",entry.id));
         toast("Đã lưu giao dịch");

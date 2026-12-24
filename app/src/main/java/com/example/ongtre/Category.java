@@ -35,6 +35,10 @@ final class Category implements Serializable {
     static final Category COLLECT = builtin("COLLECT",true,"Thu nợ","in",0xff0aaa83,"💵","");
     static final Category REPAY = builtin("REPAY",false,"Trả nợ","out",0xffe3577b,"💰","");
 
+    // Internal transfers are never offered as an expense in the category picker.
+    static final Category TRANSFER = new Category("WALLET_TRANSFER",false,"Chuyển ví","wallet",
+            0xff4779ca,"","","🔄",false);
+
     // Stable IDs are also used by entries, limits and templates on other devices.
     private static void child(Category parent, String id, String label, String symbol) {
         String key = parent.name()+"_"+id;
@@ -78,6 +82,7 @@ final class Category implements Serializable {
         child(STUDY,"BOOKS","Sách vở","📖");
         child(STUDY,"COURSE","Khóa học","📝");
         child(STUDY,"PEN","Dụng cụ học tập","✏️");
+        child(OTHER,"INTEREST","Lãi vay","💳");
         child(OTHER,"FEE","Phí chuyển tiền","💸");
         child(OTHER,"GIFT","Quà tặng","🎁");
         child(OTHER,"PET","Thú cưng","🐾");
@@ -103,6 +108,7 @@ final class Category implements Serializable {
         this.color = color;
         this.words = words;
     }
+    String groupId() { return child() ? parentId : key; }
     boolean child() { return !parentId.isEmpty(); }
     int tab() {
         String root = child() ? parentId : key;

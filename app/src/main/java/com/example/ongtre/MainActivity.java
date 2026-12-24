@@ -1,6 +1,9 @@
 package com.example.ongtre;
 
 import android.os.Bundle;
+import android.content.Intent;
+import android.widget.ListView;
+import android.widget.HorizontalScrollView;
 import android.text.InputType;
 import android.view.Gravity;
 import android.widget.EditText;
@@ -16,7 +19,11 @@ import java.util.List;
 
 public class MainActivity extends Screen {
     private final String[] titles = {"Tổng quan","Sổ giao dịch","Báo cáo","Ví của tôi"};
-    private int tab, filter, limit = 40;
+    private int tab;
+    private TransactionFilter query=new TransactionFilter();
+    private EntryTimeline timeline;
+    private ListView list;
+    private int savedPosition, savedTop;
     private boolean hidden, reportIncome;
     private YearMonth month = YearMonth.now();
     private String search = "";
@@ -27,18 +34,24 @@ public class MainActivity extends Screen {
     private long balance;
     private ScrollView scroll;
     private final OnBackPressedCallback back = new OnBackPressedCallback(false) {
-        @Override public void handleOnBackPressed() { select(0); }
+        @Override public void handleOnBackPressed() { if (getIntent().hasExtra("query")) finish(); else select(0); }
     };
 
     @Override void onReady(Bundle state) {
         tab=getIntent().getIntExtra("tab",0);
-        if(state==null) Cloud.schedule(db);
+        if(state==null) {
+            Cloud.schedule(db);
+            if (getIntent().hasExtra("query")) query=(TransactionFilter)getIntent().getSerializableExtra("query");
+        }
         getOnBackPressedDispatcher().addCallback(this,back);
         hidden = getPreferences(MODE_PRIVATE).getBoolean("hidden",false);
         if (state != null) {
             tab = state.getInt("tab");
             month = YearMonth.parse(state.getString("month"));
-            filter = state.getInt("filter");
+            if (state.getSerializable("query") instanceof TransactionFilter)
+                query=(TransactionFilter)state.getSerializable("query");
+            savedPosition=state.getInt("first");
+            savedTop=state.getInt("offset");
             search = state.getString("search","");
             reportIncome = state.getBoolean("reportIncome");
         }
@@ -46,7 +59,10 @@ public class MainActivity extends Screen {
     @Override protected void onSaveInstanceState(Bundle state) {
         state.putInt("tab",tab);
         state.putString("month",month.toString());
-        state.putInt("filter",filter);
+        state.putSerializable("query",query);
+        rememberPosition();
+        state.putInt("first",savedPosition);
+        state.putInt("offset",savedTop);
         state.putString("search",search);
         state.putBoolean("reportIncome",reportIncome);
         super.onSaveInstanceState(state);
@@ -55,18 +71,41 @@ public class MainActivity extends Screen {
 
     private void select(int next) {
         tab = next;
-        limit = 40;
+        query=new TransactionFilter();
         search = "";
-        filter = 0;
         showPage(true);
     }
+    private void rememberPosition() {
+        if (list!=null && list.getChildCount()>0) {
+            savedPosition=list.getFirstVisiblePosition();
+            savedTop=list.getChildAt(0).getTop()-list.getPaddingTop();
+        }
+    }
+    private void releaseTimeline() {
+        if (list!=null) list.setAdapter(null);
+        if (timeline!=null) timeline.close();
+        timeline=null;
+        list=null;
+    }
+    @Override protected void onDestroy() { releaseTimeline(); super.onDestroy(); }
+
     private void showPage(boolean top) {
+        if (!top) rememberPosition();
+        else { savedPosition=0; savedTop=0; }
+        releaseTimeline();
         int y = top || scroll == null ? 0 : scroll.getScrollY();
         root.removeAllViews();
         back.setEnabled(tab != 0);
         wallets = db.wallets();
         balance = 0;
         for (Ledger.Wallet w : wallets) balance += w.balance;
+        if (tab==1) {
+            scroll=null;
+            header();
+            ledger();
+            navigation();
+            return;
+        }
         entries = db.month(month);
         summary = new Summary(entries);
         header();
@@ -75,7 +114,6 @@ public class MainActivity extends Screen {
         content.setPadding(dp(16),dp(4),dp(16),dp(24));
         switch (tab) {
             case 0: overview(); break;
-            case 1: ledger(); break;
             case 2: report(); break;
             case 3: walletsPage(); break;
         }
@@ -103,7 +141,7 @@ public class MainActivity extends Screen {
         pad(when,10,0);
         add(when,icon("calendar",GREEN,18),22,30);
         gap(when,4);
-        add(when,text("Tháng " + month.getMonthValue() + "/" + month.getYear(),14,INK,true),WRAP,WRAP);
+        add(when,text(tab==1?query.period():"Tháng " + month.getMonthValue() + "/" + month.getYear(),14,INK,true),WRAP,WRAP);
         add(when,icon("down",MUTED,16),20,30);
         click(when,this::selectMonth);
     }
@@ -111,14 +149,17 @@ public class MainActivity extends Screen {
     private void selectMonth() {
         LinearLayout box = column();
         pad(box,18,12);
-        int[] year = {month.getYear()};
+        YearMonth current=tab==1 && query.from!=null?YearMonth.from(query.from):month;
+        int[] year = {current.getYear()};
         LinearLayout head = add(box,row(),FILL,48);
         TextView value = text(String.valueOf(year[0]),19,INK,true);
         value.setGravity(Gravity.CENTER);
         LinearLayout grid = column();
-        AlertDialog dialog = new AlertDialog.Builder(this).setView(box)
-                .setPositiveButton("Tháng này",(d,i)->{ month=YearMonth.now(); showPage(true); })
-                .setNegativeButton("Đóng",null).create();
+        AlertDialog.Builder chooser = new AlertDialog.Builder(this).setView(box)
+                .setPositiveButton("Tháng này",(d,i)->setPeriod(YearMonth.now()))
+                .setNegativeButton("Đóng",null);
+        if (tab==1) chooser.setNeutralButton("Tất cả thời gian",(d,i)->setPeriod(null));
+        AlertDialog dialog=chooser.create();
         Runnable bind = ()->{
             value.setText(String.valueOf(year[0]));
             grid.removeAllViews();
@@ -126,10 +167,9 @@ public class MainActivity extends Screen {
                 LinearLayout cells = add(grid,row(),FILL,56);
                 for (int i=1;i<=3;i++) {
                     YearMonth option = YearMonth.of(year[0],r*3+i);
-                    TextView v = expand(cells,button("Thg " + option.getMonthValue(),month.equals(option)?MINT:WHITE,GREEN,()->{
-                        month=option;
+                    TextView v = expand(cells,button("Thg " + option.getMonthValue(),current.equals(option) && (tab!=1 || query.from!=null)?MINT:WHITE,GREEN,()->{
                         dialog.dismiss();
-                        showPage(true);
+                        setPeriod(option);
                     }));
                     if (option.isAfter(YearMonth.now())) { v.setEnabled(false); v.setTextColor(0xffbcc8cb); }
                 }
@@ -141,6 +181,12 @@ public class MainActivity extends Screen {
         add(box,grid,FILL,WRAP);
         bind.run();
         dialog.show();
+    }
+
+    private void setPeriod(YearMonth selected) {
+        if (tab==1) query.month(selected);
+        else month=selected;
+        showPage(true);
     }
 
     private void navigation() {
@@ -159,7 +205,8 @@ public class MainActivity extends Screen {
                 plus.setContentDescription("Thêm giao dịch");
                 click(plus,()->{
                     Entry e = new Entry();
-                    if (!month.equals(YearMonth.now()) && tab != 3) e.date = month.atEndOfMonth();
+                    if (tab==1 && query.to!=null && query.to.isBefore(LocalDate.now())) e.date=query.to;
+                    else if (tab!=1 && !month.equals(YearMonth.now()) && tab!=3) e.date=month.atEndOfMonth();
                     edit(e);
                 });
             }
@@ -179,7 +226,7 @@ public class MainActivity extends Screen {
         LinearLayout panel = add(content,new BalanceArt(this),FILL,WRAP);
         panel.setPadding(dp(20),dp(13),dp(20),dp(19));
         LinearLayout first = add(panel,row(),FILL,42);
-        add(first,text("Tổng số dư",15,0xffd7faf1,true),WRAP,WRAP);
+        add(first,text("Số dư hiện tại",15,0xffd7faf1,true),WRAP,WRAP);
         Glyph eye = add(first,icon(hidden ? "hide" : "eye",0xffffffff,20),44,42);
         eye.setContentDescription(hidden ? "Hiện số dư" : "Ẩn số dư");
         click(eye,()->{
@@ -210,6 +257,7 @@ public class MainActivity extends Screen {
         gap(content,14);
         overviewTotals();
         gap(content,14);
+        if (!summary.debt.isEmpty()) debtLink();
         budget();
         gap(content,14);
         LinearLayout recent = card(content);
@@ -250,7 +298,7 @@ public class MainActivity extends Screen {
         line(card);
         gap(card,10);
         LinearLayout diff = add(card,row(),FILL,26);
-        add(diff,text("Chênh lệch",14,MUTED,false),WRAP,WRAP);
+        add(diff,text("Thu nhập trừ chi tiêu",14,MUTED,false),WRAP,WRAP);
         gap(diff,12);
         TextView amount = expand(diff,fit(text(Money.format(summary.income-summary.spending),16,INK,true),16));
         amount.setGravity(Gravity.END|Gravity.CENTER_VERTICAL);
@@ -304,60 +352,118 @@ public class MainActivity extends Screen {
         title.setSingleLine();
         title.setEllipsize(android.text.TextUtils.TruncateAt.END);
         gap(body,4);
-        TextView detail = add(body,text((date?dateLabel(e.date):db.path(e.category)) + " · " + Ledger.name(wallets,e.wallet),12,MUTED,false),FILL,WRAP);
+        TextView detail = add(body,text((date?dateLabel(e.date):db.path(e.category)) + " · " + EntryTimeline.route(wallets,e),12,MUTED,false),FILL,WRAP);
         detail.setMaxLines(2);
         gap(row,6);
-        boolean income = e.category.income();
-        TextView value = add(row,fit(text((income?"+":"−") + Money.format(e.amount),15,income?GREEN:RED,true),15),WRAP,32);
+        TextView value = add(row,fit(text(EntryTimeline.value(e),15,EntryTimeline.color(this,e),true),15),WRAP,32);
         value.setMaxWidth((int)(getResources().getDisplayMetrics().widthPixels*.36));
         click(row,()->edit(e));
     }
 
     private void ledger() {
-        LinearLayout actions = add(content,row(),FILL,WRAP);
-        String[] options = {"Tất cả","Thu","Chi"};
-        for (int i=0;i<3;i++) {
-            int selected = i;
-            expand(actions,button(options[i],filter==i?GREEN:WHITE,filter==i?WHITE:MUTED,()->{
-                filter=selected; showPage(true);
-            }));
-            gap(actions,7);
+        LinearLayout actions=add(root,row(),FILL,WRAP);
+        pad(actions,14,2);
+        HorizontalScrollView strip=expand(actions,new HorizontalScrollView(this));
+        strip.setHorizontalScrollBarEnabled(false);
+        LinearLayout filters=row();
+        strip.addView(filters);
+        String[] options={"Tất cả","Thu","Chi","Vay nợ","Chuyển ví","Thu chi"};
+        int count=query.kind==TransactionFilter.ORDINARY?6:5;
+        for (int i=0;i<count;i++) {
+            int selected=i;
+            TextView chip=add(filters,button(options[i],query.kind==i?GREEN:WHITE,query.kind==i?WHITE:MUTED,()->{
+                query.kind=selected;
+                query.category="";
+                showPage(true);
+            }),WRAP,WRAP);
+            chip.setMinWidth(dp(48));
+            chip.setTextSize(14);
+            pad(chip,9,8);
+            chip.setSelected(query.kind==i);
+            if(query.kind==i) strip.post(()->strip.scrollTo(Math.max(0,chip.getRight()-strip.getWidth()+dp(4)),0));
+            gap(filters,6);
         }
-        Glyph searchButton = add(actions,disk("search",GREEN,WHITE,21),48,48);
+        gap(actions,6);
+        Glyph searchButton=add(actions,disk("search",GREEN,WHITE,21),46,46);
         searchButton.setContentDescription("Tìm giao dịch");
         click(searchButton,this::searchDialog);
-        if (!search.isEmpty()) {
-            gap(content,12);
-            add(content,button("Tìm “" + search + "”  ×",MINT,GREEN,()->{ search=""; showPage(true); }),FILL,WRAP);
+        String scope=query.scope(db);
+        if (!scope.isEmpty() || !search.isEmpty()) {
+            LinearLayout labels=add(root,column(),FILL,WRAP);
+            pad(labels,14,3);
+            if(!scope.isEmpty()) add(labels,button(scope+"   ×",MINT,GREEN,()->{
+                query.category="";query.wallet=0;showPage(true);
+            }),FILL,WRAP);
+            if(!search.isEmpty()) add(labels,button("Tìm “"+search+"”   ×",MINT,GREEN,()->{
+                search="";showPage(true);
+            }),FILL,WRAP);
         }
-        List<Entry> matches = new ArrayList<>();
-        for (Entry e : entries) {
-            if (filter != 0 && e.category.income() != (filter == 1)) continue;
-            String fields = e.note + " " + db.path(e.category) + " " + Ledger.name(wallets,e.wallet) + " " + e.amount;
-            if (Interpreter.normalize(fields).contains(Interpreter.normalize(search))) matches.add(e);
-        }
-        gap(content,16);
-        if (matches.isEmpty()) {
-            LinearLayout empty=card(content);
-            heading(empty,entries.isEmpty() ? "Chưa có giao dịch" : "Không tìm thấy giao dịch");
+        timeline=new EntryTimeline(this,wallets,query,search);
+        if(timeline.getCount()==0) {
+            LinearLayout empty=expand(root,column());
+            pad(empty,20,28);
+            heading(empty,"Không có giao dịch");
             gap(empty,8);
-            label(empty,entries.isEmpty()?"Chọn tháng khác hoặc nhấn + để ghi thu chi.":"Thử đổi bộ lọc hoặc từ khóa tìm kiếm.");
+            label(empty,"Thử đổi bộ lọc hoặc nhấn + để ghi giao dịch mới.");
+            gap(empty,16);
+            add(empty,button("Xem tất cả giao dịch",WHITE,BLUE,()->select(1)),FILL,WRAP);
             return;
         }
-        LocalDate day = null;
-        LinearLayout group = null;
-        for (int i=0;i<Math.min(matches.size(),limit);i++) {
-            Entry e = matches.get(i);
-            if (!e.date.equals(day)) {
-                day = e.date;
-                if (group != null) gap(content,12);
-                group = card(content);
-                pad(group,14,10);
-                label(group,dateLabel(day));
-            } else line(group);
-            entryRow(group,e,false);
+        list=expand(root,new ListView(this));
+        list.setDivider(new android.graphics.drawable.ColorDrawable(BG));
+        list.setDividerHeight(dp(4));
+        list.setPadding(dp(14),0,dp(14),dp(12));
+        list.setClipToPadding(false);
+        list.setAdapter(timeline);
+        list.setOnItemClickListener((parent,v,position,id)->edit(timeline.getItem(position)));
+        list.setSelectionFromTop(Math.min(savedPosition,timeline.getCount()-1),savedTop);
+    }
+
+    private void openReportItems(Category c,int kind) {
+        tab=1;
+        query=new TransactionFilter();
+        query.month(month);
+        query.kind=kind;
+        query.category=c==null?"":c.name();
+        // Income and spending show each child on its own line. Debt rows are group totals.
+        query.includeChildren=kind==TransactionFilter.DEBT;
+        search="";
+        showPage(true);
+    }
+
+    private void debtLink() {
+        LinearLayout box=card(content);
+        pad(box,14,11);
+        section(box,"Vay nợ trong tháng","Chi tiết",()->openReportItems(null,TransactionFilter.DEBT));
+        long incoming=summary.usedBy(Category.BORROW)+summary.usedBy(Category.COLLECT);
+        long outgoing=summary.usedBy(Category.LEND)+summary.usedBy(Category.REPAY);
+        label(box,"Vào "+Money.format(incoming)+"   ·   Ra "+Money.format(outgoing));
+        gap(content,14);
+    }
+
+    private void debtReport() {
+        long[] balances=db.outstanding(month.atEndOfMonth());
+        if (summary.debt.isEmpty() && balances[0]==0 && balances[1]==0) return;
+        LinearLayout box=card(content);
+        section(box,"Vay nợ trong tháng","Xem sổ",()->openReportItems(null,TransactionFilter.DEBT));
+        for(Category c:new Category[]{Category.BORROW,Category.REPAY,Category.LEND,Category.COLLECT}) {
+            long amount=summary.usedBy(c);
+            if (amount==0) continue;
+            LinearLayout row=add(box,row(),FILL,48);
+            expand(row,text(db.resolve(c.name()).title,15,INK,true));
+            add(row,text(Money.format(amount),15,BLUE,true),WRAP,WRAP);
+            add(row,icon("next",MUTED,16),20,30);
+            click(row,()->openReportItems(c,TransactionFilter.DEBT));
         }
-        if (matches.size()>limit) add(content,button("Xem thêm",MINT,GREEN,()->{ limit+=40; showPage(false); }),FILL,WRAP);
+        line(box);
+        gap(box,12);
+        label(box,"Lũy kế đến cuối tháng theo các khoản gốc đã ghi");
+        gap(box,5);
+        add(box,text("Còn nợ   "+Money.format(balances[0]),16,INK,true),FILL,WRAP);
+        add(box,text("Cần thu   "+Money.format(balances[1]),16,INK,true),FILL,WRAP);
+        gap(box,8);
+        label(box,"Tiền gốc không tính vào thu chi. Ghi tiền lãi đã trả ở Chi khác › Lãi vay.");
+        gap(content,14);
     }
 
     private void report() {
@@ -379,10 +485,10 @@ public class MainActivity extends Screen {
             empty.setGravity(Gravity.CENTER);
         }
         List<Category> sorted = new ArrayList<>(summary.totals.keySet());
-        sorted.sort((a,b)->Long.compare(summary.totals.get(b),summary.totals.get(a)));
+        sorted.sort((a,b)->Long.compare(summary.direct(b),summary.direct(a)));
         for (Category cat : sorted) {
             if (cat.income() != reportIncome) continue;
-            long amount = summary.totals.get(cat);
+            long amount = summary.direct(cat);
             LinearLayout row = add(box,row(),FILL,WRAP);
             row.setMinimumHeight(dp(60));
             pad(row,0,6);
@@ -392,9 +498,10 @@ public class MainActivity extends Screen {
             add(detail,text(db.path(cat),15,INK,true),FILL,WRAP);
             add(detail,text(String.format(VI,"%.1f%%",100.0*amount/total),13,MUTED,false),FILL,WRAP);
             add(row,text(Money.format(amount),15,INK,true),WRAP,WRAP);
-            click(row,()->{tab=1; limit=40; search=db.path(cat); filter=cat.income()?1:2; showPage(true);});
+            click(row,()->openReportItems(cat,cat.income()?TransactionFilter.INCOME:TransactionFilter.EXPENSE));
         }
         gap(content,14);
+        debtReport();
         budget();
     }
 
@@ -402,6 +509,8 @@ public class MainActivity extends Screen {
         balancePanel();
         gap(content,14);
         LinearLayout box=card(content);
+        add(box,button("⇄   Chuyển giữa các ví",GREEN,WHITE,()->open(TransferActivity.class)),FILL,WRAP);
+        gap(box,16);
         heading(box,"Danh sách ví");
         gap(box,12);
         for (Ledger.Wallet w : wallets) {
@@ -420,7 +529,7 @@ public class MainActivity extends Screen {
     private void searchDialog() {
         EditText term = input("Ghi chú, ví, hạng mục, số tiền",80);
         term.setText(search);
-        new AlertDialog.Builder(this).setTitle("Tìm trong tháng").setView(term)
+        new AlertDialog.Builder(this).setTitle("Tìm giao dịch").setView(term)
                 .setNegativeButton("Hủy",null).setPositiveButton("Tìm",(dialog,i)->{
                     search=term.getText().toString().trim(); showPage(true);
                 }).show();

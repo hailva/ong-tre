@@ -14,7 +14,6 @@ import androidx.activity.result.contract.ActivityResultContracts;
 
 import java.io.Serializable;
 import java.time.LocalDate;
-import java.time.YearMonth;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -23,6 +22,7 @@ public class ChatActivity extends Screen {
         String text;
         boolean fromUser;
         Entry draft;
+        TransactionFilter query;
         Message(String text, boolean user) { this.text = text; fromUser = user; }
         Message(Entry draft) { this.draft = draft; }
     }
@@ -120,7 +120,7 @@ public class ChatActivity extends Screen {
         field.setText("");
         history.add(new Message(raw,true));
         String clean = Interpreter.normalize(raw);
-        if (clean.matches(".*(bao nhieu|tong chi|tong thu|so du).*")) {
+        if (ChatStats.isQuestion(clean)) {
             answerStats(clean);
         } else {
             String input = SpokenMoney.convert(raw);
@@ -131,12 +131,8 @@ public class ChatActivity extends Screen {
             for (Entry draft : reply.drafts) {
                 if (byVoice) draft.source="Giọng nói";
                 draft.category=db.catalog().suggest(draft.category,draft.note);
-                String note = " " + Interpreter.normalize(draft.note) + " ";
-                for (Ledger.Wallet w : wallets) {
-                    if (note.contains(" " + Interpreter.normalize(w.name) + " ")) draft.wallet = w.id;
-                }
-                if (note.contains(" chuyen khoan ")) draft.wallet = 2;
-                if (note.contains(" momo ")) draft.wallet = 3;
+                long wallet=FinanceTerms.wallet(FinanceTerms.words(draft.note),wallets);
+                if (wallet!=0) draft.wallet=wallet;
                 history.add(new Message(draft));
             }
         }
@@ -145,26 +141,11 @@ public class ChatActivity extends Screen {
     }
 
     private void answerStats(String clean) {
-        pending = "";
-        if (clean.contains("so du")) {
-            long balance = 0;
-            for (Ledger.Wallet w : db.wallets()) balance += w.balance;
-            history.add(new Message("Tổng số dư các ví là " + Money.format(balance) + ".",false));
-            return;
-        }
-        LocalDate date = LocalDate.now();
-        if (clean.contains("hom qua")) date = date.minusDays(1);
-        if (clean.contains("thang truoc")) date = date.minusMonths(1);
-        List<Entry> entries = db.month(YearMonth.from(date));
-        String period = "Tháng " + date.getMonthValue() + "/" + date.getYear();
-        if (clean.contains("hom nay") || clean.contains("hom qua")) {
-            LocalDate chosen = date;
-            entries.removeIf(e -> !e.date.equals(chosen));
-            period = dateLabel(date);
-        }
-        Summary s = new Summary(entries);
-        history.add(new Message(period + ", bạn đã chi " + Money.format(s.spending) +
-                " và thu " + Money.format(s.income) + ".",false));
+        pending="";
+        ChatStats reply=ChatStats.answer(db,clean,LocalDate.now());
+        Message message=new Message(reply.answer,false);
+        message.query=reply.query;
+        history.add(message);
     }
 
     private void render() {
@@ -201,6 +182,12 @@ public class ChatActivity extends Screen {
                 bubble.setBackground(rounded(message.fromUser ? GREEN : WHITE,19));
                 pad(bubble,16,13);
                 bubble.setLineSpacing(dp(3),1);
+                if (message.query!=null) {
+                    gap(conversation,4);
+                    add(conversation,button("Xem giao dịch  ›",MINT,GREEN,()->startActivity(
+                            new Intent(this,MainActivity.class).putExtra("tab",1)
+                                    .putExtra("query",message.query))),WRAP,WRAP);
+                }
             }
             gap(conversation,10);
         }
@@ -215,7 +202,7 @@ public class ChatActivity extends Screen {
         add(top,categoryIcon(e.category),46,46);
         gap(top,12);
         LinearLayout body = expand(top,column());
-        label(body,(e.category.income() ? "Khoản thu" : "Khoản chi") + "  ·  " + db.path(e.category));
+        label(body,(e.category.tab()==Category.DEBT?"Vay nợ":e.category.income() ? "Khoản thu" : "Khoản chi") + "  ·  " + db.path(e.category));
         gap(body,4);
         add(body,fit(text(Money.format(e.amount),23,e.category.income() ? GREEN : RED,true),23),FILL,32);
         gap(card,12);

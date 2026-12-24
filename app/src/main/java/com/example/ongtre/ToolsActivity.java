@@ -51,6 +51,11 @@ public class ToolsActivity extends Screen {
     }
 
     private void history() {
+        add(content,button("Xem tất cả giao dịch",GREEN,WHITE,()->startActivity(
+                new Intent(this,MainActivity.class).putExtra("tab",1))),FILL,WRAP);
+        gap(content,12);
+        label(content,"Nhật ký thêm, sửa và xóa theo thời điểm thao tác");
+        gap(content,8);
         List<String[]> rows=db.history(page+1);
         if(rows.isEmpty()) {label(card(content),"Chưa có thao tác thêm, sửa hoặc xóa giao dịch.");return;}
         DateTimeFormatter time=DateTimeFormatter.ofPattern("dd/MM/yyyy  ·  HH:mm",VI);
@@ -121,7 +126,7 @@ public class ToolsActivity extends Screen {
         for(Book b:db.books(kind)) {
             if(!month.toString().equals(b.date)) continue;
             Category c=db.resolve(b.category);
-            limitRow(b,db.path(c),s.usedBy(c),b.amount);
+            limitRow(b,(c.tab()==Category.DEBT?"Vay nợ · ":"")+db.path(c),s.usedBy(c),b.amount);
         }
         add(content,button("＋ Hạn mức theo hạng mục",GREEN,WHITE,()->chooseLimit()),FILL,WRAP);
     }
@@ -132,8 +137,10 @@ public class ToolsActivity extends Screen {
         expand(head,text(name,16,INK,true));
         add(head,action("edit","Sửa hạn mức",()->editLimit(b,name,cap)),44,44);
         if(b!=null) add(head,action("trash","Xóa hạn mức",()->remove(b)),44,44);
-        label(box,"Đã chi "+Money.format(used)+(cap==0?"":" / "+Money.format(cap)));
+        boolean debt=b!=null && db.resolve(b.category).tab()==Category.DEBT;
+        label(box,(debt?"Đã ghi riêng ":"Đã chi ")+Money.format(used)+(cap==0?"":" / "+Money.format(cap)));
         gap(box,12);
+        if(debt) label(box,"Khoản gốc không tính vào tổng chi trong tháng.");
         if(cap==0) add(box,button("Thiết lập",MINT,GREEN,()->editLimit(b,name,cap)),FILL,WRAP);
         else {
             int color=used>cap?RED:GREEN;

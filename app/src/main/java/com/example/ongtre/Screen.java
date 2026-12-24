@@ -295,7 +295,7 @@ abstract class Screen extends AppCompatActivity {
     void toast(String message) { Toast.makeText(this,message,Toast.LENGTH_SHORT).show(); }
     void open(Class<?> cls) { startActivity(new Intent(this,cls)); }
     void edit(Entry entry) {
-        startActivity(new Intent(this,EntryActivity.class).putExtra("entry",entry));
+        startActivity(new Intent(this,entry.transfer()?TransferActivity.class:EntryActivity.class).putExtra("entry",entry));
     }
     void shortcuts(LinearLayout parent) {
         LinearLayout l = add(parent,row(),FILL,WRAP);

@@ -154,16 +154,19 @@ final class CategoryCatalog {
         if (pins != null) ledger.remove(pins);
     }
 
-    /** Narrow suggestions only when a whole child label occurs in the note. */
+    List<Category> allRecords() { return new ArrayList<>(all.values()); }
+
+    /** Match complete words so "gas" and "ga" do not collide. */
     Category suggest(Category fallback,String note) {
-        String text = " "+normalize(note).replaceAll("[^a-z0-9]+"," ")+" ";
+        String text = FinanceTerms.words(note);
         Category best = byId(fallback.name());
         int score = 0;
+        if (fallback.tab()==Category.DEBT) return best;
         for (Category c : active()) {
             if (!c.child() || c.tab() == Category.DEBT || c.income() != fallback.income()) continue;
-            String label = normalize(c.title).replaceAll("[^a-z0-9]+"," ").trim();
-            if (label.length() < 3 || !text.contains(" "+label+" ")) continue;
-            int match = 2*label.length() + (c.parentId.equals(fallback.name()) ? 1 : 0);
+            int length=FinanceTerms.match(text,c);
+            if (length == 0) continue;
+            int match=2*length+(c.parentId.equals(fallback.name())?1:0);
             if (match > score) { best = c; score = match; }
             else if (match == score) best = byId(fallback.name());
         }

@@ -32,7 +32,7 @@ final class Ledger extends SQLiteOpenHelper {
 
     Ledger(Context context, String uid) {
         super(context, uid.isEmpty() ? "ongtre.db" : "account_" + android.util.Base64.encodeToString(
-                uid.getBytes(java.nio.charset.StandardCharsets.UTF_8), android.util.Base64.NO_WRAP | android.util.Base64.URL_SAFE) + ".db", null, 2);
+                uid.getBytes(java.nio.charset.StandardCharsets.UTF_8), android.util.Base64.NO_WRAP | android.util.Base64.URL_SAFE) + ".db", null, 3);
         owner=uid;
     }
 
@@ -46,9 +46,18 @@ final class Ledger extends SQLiteOpenHelper {
         db.execSQL("CREATE INDEX entries_wallet ON entries(wallet)");
         db.execSQL("CREATE TABLE budgets(month TEXT PRIMARY KEY, amount INTEGER NOT NULL)");
         createV2(db);
+        createV3(db);
     }
     @Override public void onUpgrade(SQLiteDatabase db, int from, int to) {
         if (from < 2) createV2(db);
+        if (from < 3) createV3(db);
+    }
+
+    private void createV3(SQLiteDatabase db) {
+        // A transfer has a single id. Its credit and debit can never be edited separately.
+        db.execSQL("ALTER TABLE entries ADD COLUMN destination INTEGER REFERENCES wallets(id) CHECK(destination<>wallet)");
+        db.execSQL("ALTER TABLE entries ADD COLUMN merchant TEXT");
+        db.execSQL("CREATE INDEX entries_destination ON entries(destination)");
     }
 
     private void createV2(SQLiteDatabase db) {
@@ -99,9 +108,25 @@ final class Ledger extends SQLiteOpenHelper {
         if (catalogue == null) catalogue = new CategoryCatalog(this);
         return catalogue;
     }
-    Category resolve(String key) { return catalog().byId(key); }
+    Category resolve(String key) { return Category.TRANSFER.name().equals(key) ? Category.TRANSFER : catalog().byId(key); }
     List<Category> categories() { return catalog().active(); }
     String path(Category c) { return c.child() ? resolve(c.parentId).title+" › "+c.title : c.title; }
+    long[] outstanding(LocalDate through) {
+        long borrowed=0,lent=0;
+        try(Cursor rows=getReadableDatabase().rawQuery(
+                "SELECT category,SUM(amount) FROM entries WHERE day<=? GROUP BY category",
+                new String[]{through.toString()})) {
+            while(rows.moveToNext()) {
+                Category c=resolve(rows.getString(0));
+                if(c==null || c.tab()!=Category.DEBT) continue;
+                if(c.groupId().equals(Category.BORROW.name()) || c.groupId().equals(Category.REPAY.name()))
+                    borrowed+=rows.getLong(1);
+                else lent-=rows.getLong(1);
+            }
+        }
+        return new long[]{Math.max(0,borrowed),Math.max(0,lent)};
+    }
+
     Map<String,Long> debtTotals() {
         Map<String,Long> amounts = new HashMap<>();
         try (Cursor rows = getReadableDatabase().rawQuery(
@@ -144,7 +169,9 @@ final class Ledger extends SQLiteOpenHelper {
     List<Wallet> wallets() {
         List<Wallet> result = new ArrayList<>();
         try (Cursor c = getReadableDatabase().rawQuery("SELECT w.id,w.name,w.opening,w.opening+COALESCE(SUM(e.amount),0) " +
-                "FROM wallets w LEFT JOIN entries e ON e.wallet=w.id GROUP BY w.id ORDER BY w.id",null)) {
+                "FROM wallets w LEFT JOIN (SELECT wallet,amount FROM entries UNION ALL "+
+                "SELECT destination,-amount FROM entries WHERE destination IS NOT NULL) e "+
+                "ON e.wallet=w.id GROUP BY w.id ORDER BY w.id",null)) {
             while (c.moveToNext()) {
                 Wallet w = new Wallet();
                 w.id = c.getLong(0);
@@ -179,7 +206,7 @@ final class Ledger extends SQLiteOpenHelper {
     boolean removeWallet(long id) {
         for (Book b:books(Book.TEMPLATE)) if (b.wallet==id) return false;
         boolean removed=id > 3 && getWritableDatabase().delete("wallets",
-                "id=? AND NOT EXISTS (SELECT 1 FROM entries WHERE wallet=wallets.id)", args(id)) == 1;
+                "id=? AND NOT EXISTS (SELECT 1 FROM entries WHERE wallet=wallets.id OR destination=wallets.id)", args(id)) == 1;
         if(removed) changed();
         return removed;
     }
@@ -191,6 +218,11 @@ final class Ledger extends SQLiteOpenHelper {
             throw new IllegalArgumentException("Giao dịch không hợp lệ");
         }
         ContentValues values = new ContentValues();
+        if (e.transfer() != Category.TRANSFER.equals(e.category) || e.destination == e.wallet)
+            throw new IllegalArgumentException("Ví chuyển và ví nhận phải khác nhau");
+        if (e.transfer()) values.put("destination",e.destination);
+        else values.putNull("destination");
+        values.put("merchant",e.merchant);
         values.put("wallet", e.wallet);
         values.put("amount", e.signed());
         values.put("category", e.category.name());
@@ -223,7 +255,24 @@ final class Ledger extends SQLiteOpenHelper {
         return result;
     }
 
-    private Entry read(Cursor c) {
+    Entry duplicateReceipt(Entry draft) {
+        if (!"Hóa đơn".equals(draft.source)) return null;
+        String shop = Receipt.shopKey(draft.merchant.isEmpty() ? draft.note : draft.merchant);
+        try (Cursor c=getReadableDatabase().query("entries",null,
+                "id<>? AND day=? AND amount=? AND destination IS NULL",
+                new String[]{Long.toString(draft.id),draft.date.toString(),Long.toString(draft.signed())},
+                null,null,"id DESC")) {
+            while (c.moveToNext()) {
+                Entry saved=read(c);
+                String other=Receipt.shopKey(saved.merchant.isEmpty() ? saved.note : saved.merchant);
+                if (!shop.isEmpty() && shop.equals(other)) return saved;
+                if ("Hóa đơn".equals(saved.source) && (shop.isEmpty() || other.isEmpty())) return saved;
+            }
+        }
+        return null;
+    }
+
+    Entry read(Cursor c) {
         Entry e = new Entry();
         e.id = c.getLong(0);
         e.wallet = c.getLong(1);
@@ -232,6 +281,8 @@ final class Ledger extends SQLiteOpenHelper {
         e.date = LocalDate.parse(c.getString(4));
         e.note = c.getString(5);
         e.source = c.getString(6);
+        e.destination = c.isNull(7) ? 0 : c.getLong(7);
+        e.merchant = c.isNull(8) ? "" : c.getString(8);
         return e;
     }
 

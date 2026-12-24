@@ -4,6 +4,11 @@ import java.time.DateTimeException;
 import java.time.LocalDate;
 
 final class Receipt {
+    static String shopKey(String text) {
+        String key=Interpreter.normalize(text).replaceAll("[^a-z0-9]+","");
+        return key.equals("hoadon") || key.equals("receipt") || key.equals("bill") ? "" : key;
+    }
+
     static Entry parse(String text, LocalDate today) {
         Entry e = new Entry();
         e.source = "Hóa đơn";
@@ -44,6 +49,7 @@ final class Receipt {
             }
         }
         e.category = Category.detect(Interpreter.normalize(text),false);
+        e.merchant=e.note;
         if (e.note.isEmpty()) e.note="Hóa đơn";
         return e;
     }

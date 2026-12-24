@@ -30,8 +30,8 @@ android {
         applicationId = "com.example.ongtre"
         minSdk = 24
         targetSdk = 37
-        versionCode = 6
-        versionName = "2.3"
+        versionCode = 7
+        versionName = "2.4"
         resValue("string", "facebook_app_id", if (metaReady) metaId else "")
         resValue("string", "facebook_client_token", if (metaReady) metaClient else "")
         resValue("string", "fb_login_protocol_scheme", if (metaReady) "fb$metaId" else "ongtre-facebook-disabled")

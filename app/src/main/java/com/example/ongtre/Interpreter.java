@@ -84,7 +84,8 @@ final class Interpreter {
             }
             boolean income = match.sign.equals("+") || (!match.sign.equals("-") && !OUT.matcher(rest).find()
                     && (IN.matcher(rest).find() || Category.detect(rest, true) != Category.OTHER_IN));
-            e.category = Category.detect(rest, income);
+            Category debt=FinanceTerms.debtAction(rest);
+            e.category = debt!=null ? debt : Category.detect(rest, income);
             StringBuilder label = new StringBuilder(original);
             for (int i = 0; i < clean.length(); i++) {
                 if ((i >= match.start && i < match.end) || clean.charAt(i) == ' ') label.setCharAt(i, ' ');

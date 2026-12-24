@@ -358,7 +358,7 @@ public class AndroidLocalTest {
     @Test public void everyPrivateScreenRejectsUnauthenticatedLaunch() {
         assertNull(Ledger.current(RuntimeEnvironment.getApplication()));
         for(Class<? extends Screen> page:java.util.Arrays.asList(MainActivity.class,FeaturesActivity.class,
-                ChatActivity.class,EntryActivity.class,ScanActivity.class,BooksActivity.class,ToolsActivity.class,CategoryActivity.class)) {
+                ChatActivity.class,EntryActivity.class,ScanActivity.class,BooksActivity.class,ToolsActivity.class,CategoryActivity.class,TransferActivity.class)) {
             try(var controller=Robolectric.buildActivity(page).create()) {
                 assertReplaced(controller.get(),AccountActivity.class);
                 assertNull(controller.get().db);
